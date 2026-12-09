@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add cross-file sync checks, PowerShell 5.1 and bash 3.2 jobs, and scripts/check.sh
 - Add a full-stack smoke test on fixture MBTiles
 - Pin the image's conda packages with lock files
+- Bump mkdocs-material from 9.8.1 to 9.8.2
 
 ### Fixed
 
