@@ -68,6 +68,8 @@ services:
     volumes:
       # EPSG:3857 (Web Mercator) MBTiles -- see docker-compose.4087.yaml's
       # tileservergl4087 service, which mounts tileserver/data/4087 instead.
+      # Mounted even when PMTILES_3857_URL is set: TileserverGL refuses to
+      # start if config.json's "mbtiles" path (/data) doesn't exist.
       - ./tileserver/data/3857:/data
       # Read-only: TileserverGL only reads fonts and styles. Both are tracked
       # in git (the styles are synced from upstream), so a container that
@@ -75,7 +77,24 @@ services:
       - ./tileserver/fonts:/fonts:ro
       - ./tileserver/styles:/styles:ro
       - ./tileserver/config:/config:ro
-    command: ["-c", "/config/config.json"]
+    environment:
+      # Empty (the default): serve the MBTiles in /data. Set
+      # PMTILES_3857_URL in .env (such as s3://my-bucket/pmtiles/3857) to
+      # serve RBT.pmtiles and TERRAIN.pmtiles from there instead -- see
+      # tileserver/config/start-tileserver.sh and
+      # docs/deployment-pmtiles-s3.md.
+      - PMTILES_URL=${PMTILES_3857_URL:-}
+      # The S3 bucket's region, for TileserverGL's S3 client; passed on only
+      # when set in .env, and TileserverGL assumes us-east-1 without it.
+      # Credentials come from the AWS SDK's default chain (on EC2, the
+      # instance's role). AWS_PROFILE is deliberately not passed: the
+      # container has no ~/.aws, and .env's AWS_PROFILE is for the
+      # download step's aws CLI.
+      - AWS_REGION
+    # Not the image's default start: the script writes the PMTiles config
+    # when PMTILES_URL is set, then hands back to the image's entrypoint
+    # with -c, as `command: ["-c", "/config/config.json"]` did.
+    command: ["bash", "/config/start-tileserver.sh"]
     restart: unless-stopped
     logging: *logging
     shm_size: ${TILESERVER_SHM_SIZE:-2gb}

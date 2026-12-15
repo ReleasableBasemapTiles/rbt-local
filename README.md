@@ -23,7 +23,7 @@ This guide walks through deploying RBT with **Docker Compose** on a single host 
 - Internet connection, for downloading components and the MBTiles data
 - Docker Engine 25 or newer with Compose 2.24 or newer (`docker version` and `docker compose version` show them; Docker Desktop 4.27 or later has both). The deploy script installs a current Docker, and both scripts stop with an explanation if what they find is older
 - Minimum 16GB of RAM and 8 cores CPU recommended
-- Disk space: enough for the two MBTiles files described below (four with the EPSG:4087 deployment), **plus** up to 10 GB for nginx's tile cache and room for the MapProxy image. The datasets are updated periodically, so we don't pin sizes here that would go stale -- the `aws s3 ls` command under [Get the Map Data](#get-the-map-data) lists the current ones
+- Disk space: enough for the two MBTiles files described below (four with the EPSG:4087 deployment), **plus** up to 10 GB for nginx's tile cache and room for the MapProxy image. The datasets are updated periodically, so we don't pin sizes here that would go stale -- the `aws s3 ls` command under [Get the Map Data](#get-the-map-data) lists the current ones. Data you [serve from S3 as PMTiles](#serving-it-from-s3-as-pmtiles-instead) needs no disk
 
 ## Quickstart
 
@@ -120,6 +120,10 @@ TileserverGL reads the files only at startup. If you replace them some other way
 
 This is optional -- most deployments should use the public mirror. To download from a different bucket instead (for example, a copy you host yourself), set `S3_BUCKET_RBT` and `S3_BUCKET_TERRAIN` in `.env` to that bucket's path (plus `S3_BUCKET_RBT_4087`/`S3_BUCKET_TERRAIN_4087` for `--4087`; see [`.env.example`](.env.example)). Then give the AWS CLI credentials for that bucket -- for example with `aws configure --profile rbt`, uncommenting `AWS_PROFILE=rbt` in `.env`. Any file whose variable you leave unset still comes from the public mirror.
 
+### Serving it from S3 as PMTiles instead
+
+On an AWS host, TileserverGL can read the map data straight from an S3 bucket as PMTiles -- `RBT.pmtiles` and `TERRAIN.pmtiles` -- instead of local MBTiles, so nothing is downloaded and no disk is needed for it. Set `PMTILES_3857_URL` (and `PMTILES_4087_URL` for `--4087`) in `.env` to the bucket and prefix holding them, and deploy as usual. [Serving the Map Data from S3](docs/deployment-pmtiles-s3.md) covers the credentials the containers need, how to verify it, and the costs.
+
 ## Deployment Options
 
 This repository's three Compose files combine into four deployments on a single Docker host (for Kubernetes/OpenShift, see the separate [ReleasableBasemapTiles/charts](https://github.com/ReleasableBasemapTiles/charts) repository). All four publish the same MapProxy WMS/WMTS layers -- six styles, each in EPSG:3857, EPSG:3395, and EPSG:4326. What differs is whether a local nginx fronts (and caches) the services, and which projection the EPSG:4326 layers are reprojected from:
@@ -206,6 +210,7 @@ Something not working? See [Troubleshooting](docs/troubleshooting.md) for common
 - [Connecting GIS Clients to RBT](docs/gis-clients.md)
 - [Advanced: Deploying Without nginx](docs/advanced-deployment.md) -- for AWS ALB/CloudFront deployments
 - [Advanced: The EPSG:4087 Dual-TileserverGL Deployment](docs/deployment-4087.md) -- a second TileserverGL container serving EPSG:4087 MBTiles for sharper EPSG:4326 output
+- [Advanced: Serving the Map Data from S3 (PMTiles)](docs/deployment-pmtiles-s3.md) -- TileserverGL reads PMTiles from an S3 bucket instead of local MBTiles
 - [Troubleshooting](docs/troubleshooting.md)
 - [Release notes](CHANGELOG.md) -- what changed in each release
 - [CONTRIBUTING.md](CONTRIBUTING.md) -- commit conventions and the checks CI runs on every pull request

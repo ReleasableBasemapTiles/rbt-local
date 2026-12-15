@@ -3,6 +3,9 @@
 .DS_Store
 
 *.mbtiles
+# PMTiles here are the smoke test's fixtures, or local copies a PMTILES_*_URL
+# of /data points at (see docs/deployment-pmtiles-s3.md).
+*.pmtiles
 
 # An interrupted `aws s3 cp` leaves <name>.mbtiles.<random>, and SQLite
 # may add -journal/-wal/-shm files next to an open database.

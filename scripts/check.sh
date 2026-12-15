@@ -134,7 +134,7 @@ check_scripts() {
   section "scripts"
   if have_tool shellcheck "brew install shellcheck, or apt install shellcheck"; then
     run shellcheck deploy.sh .githooks/commit-msg scripts/check.sh scripts/lock-mapproxy.sh \
-      .github/scripts/smoke-test.sh
+      .github/scripts/smoke-test.sh tileserver/config/start-tileserver.sh
   fi
   if have_tool pwsh "brew install --cask powershell, or https://aka.ms/powershell"; then
     echo "+ pwsh -NoProfile -Command <parse deploy.ps1>"
@@ -167,6 +167,9 @@ check_compose() {
   run docker compose -f docker-compose.yaml -f docker-compose.override.yaml config --quiet
   run docker compose -f docker-compose.yaml -f docker-compose.4087.yaml config --quiet
   run docker compose -f docker-compose.yaml -f docker-compose.4087.yaml -f docker-compose.override.yaml config --quiet
+  # The same stack serving its map data from PMTiles (see .env.example).
+  run env PMTILES_3857_URL=s3://example-bucket/pmtiles/3857 PMTILES_4087_URL=s3://example-bucket/pmtiles/4087 \
+    docker compose -f docker-compose.yaml -f docker-compose.4087.yaml -f docker-compose.override.yaml config --quiet
   # nginx -t starts a container, so it needs the Docker daemon, not just the CLI.
   if docker info >/dev/null 2>&1; then
     check_nginx

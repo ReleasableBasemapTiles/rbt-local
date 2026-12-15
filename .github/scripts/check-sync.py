@@ -6,6 +6,9 @@ the files, rather than judged, are checked here, so a change to one place that
 misses the others fails CI instead of surfacing in a user's deploy:
 
 - the tileserver-gl pin, and the x-logging block, across the Compose files
+- the PMTiles settings: both tileserver containers start through
+  start-tileserver.sh, each with its own PMTILES_<epsg>_URL, and the scripts,
+  .env.example and the docs name both variables
 - MapProxy's version across Dockerfile.mapproxy, Compose, the image workflow
   (which reads it from the Dockerfile) and every place the docs repeat it
 - the MapProxy image's inputs: the conda lock files match environment.yml, the
@@ -127,6 +130,43 @@ def tileserver_pin(problems: list[str]) -> None:
         },
         problems,
     )
+
+
+# The tileserver service in each Compose file, and the .env variable that gives
+# it its PMTiles URL.
+TILESERVERS = {
+    "tileservergl": ("docker-compose.yaml", "PMTILES_3857_URL"),
+    "tileservergl4087": ("docker-compose.4087.yaml", "PMTILES_4087_URL"),
+}
+START_SCRIPT = "tileserver/config/start-tileserver.sh"
+
+
+@rule
+def pmtiles_settings(problems: list[str]) -> None:
+    """Both tileservers start through start-tileserver.sh, each with its own PMTiles URL."""
+    commands = {}
+    for service, (rel, var) in TILESERVERS.items():
+        definition = load_yaml(rel)["services"][service]
+        commands[f"{rel} {service}"] = definition.get("command")
+        environment = definition.get("environment") or []
+        want = f"PMTILES_URL=${{{var}:-}}"
+        if want not in environment:
+            problems.append(f"{rel}: {service}'s environment doesn't set {want}")
+    same("the tileserver command", commands, problems)
+    # /config is the tileserver/config mount, so the command names the script
+    # by its path in the container.
+    container_path = "/config/" + Path(START_SCRIPT).name
+    for where, command in commands.items():
+        if not command or container_path not in command:
+            problems.append(f"{where}: command {command} doesn't run {container_path}")
+    if not (ROOT / START_SCRIPT).is_file():
+        problems.append(f"{START_SCRIPT} is missing")
+
+    for rel in (".env.example", "deploy.sh", "deploy.ps1", "docs/deployment-pmtiles-s3.md"):
+        text = read(rel)
+        for _, var in TILESERVERS.values():
+            if var not in text:
+                problems.append(f"{rel}: doesn't mention {var}")
 
 
 @rule

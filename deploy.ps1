@@ -59,7 +59,7 @@ order listed here, regardless of the order given on the command line):
              tileservergl container (it reads MBTiles and styles only at
              startup) and empty nginx's tile cache, restarting nginx if it
              is running. Run this yourself after changing MBTiles or styles
-             by hand.
+             by hand, or replacing the PMTiles a PMTILES_*_URL points at.
   -Deploy    Start Docker Desktop if it isn't running, then run
              `docker compose up -d --wait --remove-orphans`, failing if any
              service doesn't become healthy. --remove-orphans also removes
@@ -136,6 +136,16 @@ same key in .env):
                            RBT.mbtiles (only used with -Use4087).
   S3_BUCKET_TERRAIN_4087  Same as S3_BUCKET_TERRAIN, but for the EPSG:4087
                            TERRAIN.mbtiles (only used with -Use4087).
+
+Serving the map data as PMTiles instead (see docs/deployment-pmtiles-s3.md):
+set these in .env, because Compose passes them to the tileserver
+containers, which then read RBT.pmtiles and TERRAIN.pmtiles from there with
+the AWS SDK's default credentials (on EC2, the instance's role). For a
+projection served this way, -Download, -Deploy and -Check skip its MBTiles.
+  PMTILES_3857_URL   Bucket and prefix holding the EPSG:3857 RBT.pmtiles
+                      and TERRAIN.pmtiles, e.g. s3://my-bucket/pmtiles/3857.
+  PMTILES_4087_URL   Same, for the EPSG:4087 files (only used with -Use4087).
+  AWS_REGION         The bucket's region (TileserverGL assumes us-east-1).
 
 Re-running this script is safe: package installs are skipped when already
 present. TERRAIN.mbtiles is only downloaded once (it never changes upstream).
@@ -574,6 +584,52 @@ function Get-RemoteObjectInfo {
     }
 }
 
+# PMTILES_3857_URL and PMTILES_4087_URL (environment or .env) make that
+# projection's tileserver container read RBT.pmtiles and TERRAIN.pmtiles from
+# the URL instead of the MBTiles in tileserver/data/<epsg>/ (see
+# tileserver/config/start-tileserver.sh and docs/deployment-pmtiles-s3.md).
+# Compose hands the variable to the container; these let the steps here skip
+# what that projection no longer needs: its MBTiles, and their download.
+
+# True when $Epsg (3857 or 4087) is served from PMTiles. Any non-empty value
+# counts, as it does for the container, so a bad one is reported rather than
+# ignored.
+function Test-UsesPmtiles {
+    param([string]$Epsg)
+    return -not [string]::IsNullOrEmpty([System.Environment]::GetEnvironmentVariable("PMTILES_$($Epsg)_URL"))
+}
+
+# $Epsg's PMTiles URL without trailing slashes, the way start-tileserver.sh
+# uses it.
+function Get-PmtilesUrl {
+    param([string]$Epsg)
+    $value = [System.Environment]::GetEnvironmentVariable("PMTILES_$($Epsg)_URL")
+    if ($null -eq $value) {
+        return ''
+    }
+    return $value.TrimEnd('/')
+}
+
+# What is wrong with $Epsg's PMTiles URL, or $null. The same two rules
+# start-tileserver.sh applies in the container, checked here first so a
+# mistake fails in seconds rather than as a container that keeps restarting.
+# Case-sensitive (-c), as the script's bash patterns are.
+function Get-PmtilesUrlProblem {
+    param([string]$Epsg)
+    $name = "PMTILES_$($Epsg)_URL"
+    $url = Get-PmtilesUrl $Epsg
+    if ($url -cnotmatch '^(s3://|https?://|/).') {
+        return "$name='$([System.Environment]::GetEnvironmentVariable($name))' must be an s3://bucket/prefix, an http(s):// URL, or an absolute path inside the container"
+    }
+    # TileserverGL 5.7.0 matches a style's source to the first data entry
+    # whose file path merely contains the source's name, so a URL with RBT in
+    # it could draw TERRAIN.pmtiles where RBT.pmtiles belongs.
+    if ($url -cmatch 'RBT|TERRAIN') {
+        return "$name='$url' contains RBT or TERRAIN, which makes TileserverGL pick the wrong file for a style's source -- keep the PMTiles under a prefix without those words"
+    }
+    return $null
+}
+
 # Prints a byte count the way people read it: "1.4 GiB", "850 MiB".
 function Format-Bytes {
     param([long]$Bytes)
@@ -734,25 +790,44 @@ function Get-MbtilesFile {
 }
 
 function Get-AllMbtiles {
+    # The -Use4087 stack still runs the EPSG:3857 tileservergl container too
+    # (see docker-compose.4087.yaml), so the EPSG:3857 files are always
+    # wanted, and -Use4087 adds the second container's EPSG:4087 files --
+    # except for a projection whose data is served from PMTiles
+    # (PMTILES_<epsg>_URL), which needs no MBTiles at all.
+    $fetch3857 = $true
+    $fetch4087 = $script:Use4087
+    if (Test-UsesPmtiles '3857') {
+        Write-DeployLog "Skipping the EPSG:3857 MBTiles: PMTILES_3857_URL serves that data from $(Get-PmtilesUrl '3857')"
+        $fetch3857 = $false
+    }
+    if ($script:Use4087 -and (Test-UsesPmtiles '4087')) {
+        Write-DeployLog "Skipping the EPSG:4087 MBTiles: PMTILES_4087_URL serves that data from $(Get-PmtilesUrl '4087')"
+        $fetch4087 = $false
+    }
+    if (-not $fetch3857 -and -not $fetch4087) {
+        return
+    }
+
     if (-not (Test-CommandExists 'aws')) {
         Write-ErrorAndExit "The AWS CLI (aws) isn't installed, or this PowerShell window doesn't see it yet. Run .\deploy.ps1 -Init from an elevated PowerShell to install it (then open a new window), or install it yourself (docs/install-windows.md), then re-run."
     }
-    New-Item -ItemType Directory -Force -Path $script:DataDir3857 | Out-Null
 
-    Get-MbtilesFile -BucketEnvVarName 'S3_BUCKET_RBT' -Dest $script:RbtFile3857 -CheckRemote $true -PublicPrefix $script:PublicS3Prefix3857
-    Get-MbtilesFile -BucketEnvVarName 'S3_BUCKET_TERRAIN' -Dest $script:TerrainFile3857 -CheckRemote $false -PublicPrefix $script:PublicS3Prefix3857
+    if ($fetch3857) {
+        New-Item -ItemType Directory -Force -Path $script:DataDir3857 | Out-Null
 
-    if (-not ((Test-Path $script:RbtFile3857 -PathType Leaf) -and (Get-Item $script:RbtFile3857).Length -gt 0)) {
-        Write-ErrorAndExit "$($script:RbtFile3857) is missing or empty after download"
+        Get-MbtilesFile -BucketEnvVarName 'S3_BUCKET_RBT' -Dest $script:RbtFile3857 -CheckRemote $true -PublicPrefix $script:PublicS3Prefix3857
+        Get-MbtilesFile -BucketEnvVarName 'S3_BUCKET_TERRAIN' -Dest $script:TerrainFile3857 -CheckRemote $false -PublicPrefix $script:PublicS3Prefix3857
+
+        if (-not ((Test-Path $script:RbtFile3857 -PathType Leaf) -and (Get-Item $script:RbtFile3857).Length -gt 0)) {
+            Write-ErrorAndExit "$($script:RbtFile3857) is missing or empty after download"
+        }
+        if (-not ((Test-Path $script:TerrainFile3857 -PathType Leaf) -and (Get-Item $script:TerrainFile3857).Length -gt 0)) {
+            Write-ErrorAndExit "$($script:TerrainFile3857) is missing or empty after download"
+        }
     }
-    if (-not ((Test-Path $script:TerrainFile3857 -PathType Leaf) -and (Get-Item $script:TerrainFile3857).Length -gt 0)) {
-        Write-ErrorAndExit "$($script:TerrainFile3857) is missing or empty after download"
-    }
 
-    # The -Use4087 stack still runs the EPSG:3857 tileservergl container too
-    # (see docker-compose.4087.yaml), so the downloads above always run;
-    # this just adds the second container's EPSG:4087 MBTiles alongside them.
-    if ($script:Use4087) {
+    if ($fetch4087) {
         New-Item -ItemType Directory -Force -Path $script:DataDir4087 | Out-Null
 
         Get-MbtilesFile -BucketEnvVarName 'S3_BUCKET_RBT_4087' -Dest $script:RbtFile4087 -CheckRemote $true -PublicPrefix $script:PublicS3Prefix4087
@@ -841,6 +916,9 @@ function Repair-ConfigLineEndings {
         (Join-RepoPath 'mapproxy/config/logging.ini'),
         (Join-RepoPath 'nginx/config/nginx.conf'),
         (Join-RepoPath 'tileserver/config/config.json'),
+        # Run by bash in the tileserver containers, where a CR would end up
+        # in every command.
+        (Join-RepoPath 'tileserver/config/start-tileserver.sh'),
         # Read line by line by the MapProxy image build; see .gitattributes.
         (Join-RepoPath 'mapproxy/conda-linux-64.lock'),
         (Join-RepoPath 'mapproxy/conda-linux-aarch64.lock')
@@ -972,9 +1050,22 @@ function Assert-UwsgiSettings {
 # there: a tileservergl without data never becomes healthy, which would
 # otherwise be reported only after the full build and a 10-minute wait.
 function Assert-MbtilesPresent {
-    $files = @($script:RbtFile3857, $script:TerrainFile3857)
+    $files = @()
+    $epsgs = @('3857')
     if ($script:Use4087) {
-        $files += @($script:RbtFile4087, $script:TerrainFile4087)
+        $epsgs += '4087'
+    }
+    foreach ($epsg in $epsgs) {
+        if (Test-UsesPmtiles $epsg) {
+            $problem = Get-PmtilesUrlProblem $epsg
+            if ($problem) {
+                Write-ErrorAndExit "$problem (see docs/deployment-pmtiles-s3.md)."
+            }
+        } elseif ($epsg -eq '3857') {
+            $files += @($script:RbtFile3857, $script:TerrainFile3857)
+        } else {
+            $files += @($script:RbtFile4087, $script:TerrainFile4087)
+        }
     }
     $missing = @($files | Where-Object { -not ((Test-Path $_ -PathType Leaf) -and ((Get-Item $_).Length -gt 0)) })
     if ($missing.Count -gt 0) {
@@ -1077,6 +1168,12 @@ function Write-RunSummary {
     $nginx = if ($script:WithNginx) { 'with nginx' } else { 'without nginx' }
 
     Write-DeployLog "This run: steps $stepText; $stack, $nginx"
+    if (Test-UsesPmtiles '3857') {
+        Write-Host "    EPSG:3857 map data: RBT.pmtiles and TERRAIN.pmtiles in $(Get-PmtilesUrl '3857') (PMTILES_3857_URL)"
+    }
+    if ($script:Use4087 -and (Test-UsesPmtiles '4087')) {
+        Write-Host "    EPSG:4087 map data: RBT.pmtiles and TERRAIN.pmtiles in $(Get-PmtilesUrl '4087') (PMTILES_4087_URL)"
+    }
     if (-not $StepSelected) {
         Write-Host '    No step switch was given, so every step runs: installing missing prerequisites,'
         Write-Host '    downloading any missing or newer map data, and deploying. To run only some'
@@ -1445,12 +1542,85 @@ function Test-MbtilesFile {
 }
 
 function Test-CheckMbtiles {
-    Test-MbtilesFile -BucketEnvVarName 'S3_BUCKET_RBT' -Dest $script:RbtFile3857 -CheckRemote $true -PublicPrefix $script:PublicS3Prefix3857
-    Test-MbtilesFile -BucketEnvVarName 'S3_BUCKET_TERRAIN' -Dest $script:TerrainFile3857 -CheckRemote $false -PublicPrefix $script:PublicS3Prefix3857
-    if ($script:Use4087) {
-        Test-MbtilesFile -BucketEnvVarName 'S3_BUCKET_RBT_4087' -Dest $script:RbtFile4087 -CheckRemote $true -PublicPrefix $script:PublicS3Prefix4087
-        Test-MbtilesFile -BucketEnvVarName 'S3_BUCKET_TERRAIN_4087' -Dest $script:TerrainFile4087 -CheckRemote $false -PublicPrefix $script:PublicS3Prefix4087
+    if (Test-UsesPmtiles '3857') {
+        Test-CheckPmtiles '3857'
+    } else {
+        Test-MbtilesFile -BucketEnvVarName 'S3_BUCKET_RBT' -Dest $script:RbtFile3857 -CheckRemote $true -PublicPrefix $script:PublicS3Prefix3857
+        Test-MbtilesFile -BucketEnvVarName 'S3_BUCKET_TERRAIN' -Dest $script:TerrainFile3857 -CheckRemote $false -PublicPrefix $script:PublicS3Prefix3857
     }
+    if ($script:Use4087) {
+        if (Test-UsesPmtiles '4087') {
+            Test-CheckPmtiles '4087'
+        } else {
+            Test-MbtilesFile -BucketEnvVarName 'S3_BUCKET_RBT_4087' -Dest $script:RbtFile4087 -CheckRemote $true -PublicPrefix $script:PublicS3Prefix4087
+            Test-MbtilesFile -BucketEnvVarName 'S3_BUCKET_TERRAIN_4087' -Dest $script:TerrainFile4087 -CheckRemote $false -PublicPrefix $script:PublicS3Prefix4087
+        }
+    }
+}
+
+# A projection served from PMTiles (PMTILES_<epsg>_URL): is its URL usable,
+# and, for an s3:// one when aws is installed, can this machine see both
+# files with its own AWS credentials? Only the container's reading matters,
+# and its credentials can differ from this shell's (AWS_PROFILE isn't passed
+# to it, and it reaches an EC2 instance role through one more network hop),
+# so a failed look here is a WARN. The container's health check, in
+# Test-CheckServices, is what FAILs when the container can't read them.
+# Needs no disk, so it adds nothing to CheckNeededBytes.
+function Test-CheckPmtiles {
+    param([string]$Epsg)
+    $name = "PMTILES_$($Epsg)_URL"
+    $problem = Get-PmtilesUrlProblem $Epsg
+    if ($problem) {
+        Write-CheckFail "$problem (see docs/deployment-pmtiles-s3.md)"
+        return
+    }
+    $url = Get-PmtilesUrl $Epsg
+    if ($url -notlike 's3://*') {
+        Write-CheckPass "EPSG:$Epsg map data is RBT.pmtiles and TERRAIN.pmtiles in $url ($name), which only the tileserver container reads"
+        return
+    }
+    if (-not (Test-CommandExists 'aws')) {
+        Write-CheckPass "EPSG:$Epsg map data is RBT.pmtiles and TERRAIN.pmtiles in $url ($name); aws isn't installed, so this machine didn't look for them"
+        return
+    }
+    # TileserverGL's own default region when AWS_REGION is unset.
+    $region = [System.Environment]::GetEnvironmentVariable('AWS_REGION')
+    if ([string]::IsNullOrEmpty($region)) {
+        $region = 'us-east-1'
+    }
+    $previousAttempts = $env:AWS_MAX_ATTEMPTS
+    $env:AWS_MAX_ATTEMPTS = '1'
+    try {
+        foreach ($file in @('RBT', 'TERRAIN')) {
+            $info = Get-RemoteObjectInfo -RemoteUri "$url/$file.pmtiles" -AwsArgs @() -ExtraArgs @('--region', $region, '--cli-connect-timeout', '5', '--cli-read-timeout', '15')
+            if ($info) {
+                Write-CheckPass "$url/$file.pmtiles ($(Format-Bytes $info.Size)), served from S3 ($name)"
+            } else {
+                Write-CheckWarn "$url/$file.pmtiles couldn't be read with this machine's AWS credentials (missing, no s3:GetObject, or offline?) -- the tileserver container reads it with its own; see docs/deployment-pmtiles-s3.md"
+            }
+        }
+    } finally {
+        $env:AWS_MAX_ATTEMPTS = $previousAttempts
+    }
+}
+
+# For a tileserver container whose map data is on S3, where to look when it
+# won't stay up; '' for any other service.
+function Get-S3Hint {
+    param([string]$Service)
+    $epsg = switch ($Service) {
+        'tileservergl' { '3857' }
+        'tileservergl4087' { '4087' }
+        default { $null }
+    }
+    if (-not $epsg) {
+        return ''
+    }
+    $url = Get-PmtilesUrl $epsg
+    if ($url -like 's3://*') {
+        return " (it reads its map data from ${url}: look in its log for S3 or credential errors, and see `"TileserverGL Restarts When Reading PMTiles from S3`" in docs/troubleshooting.md)"
+    }
+    return ''
 }
 
 # Free space on the disk that holds the map data: enough for what is still
@@ -1557,7 +1727,7 @@ function Test-CheckServices {
         foreach ($svc in $expected) {
             $state = $states[$svc]
             if (-not $state) {
-                Write-CheckFail "$svc is not running, though the rest of the stack is -- see '$(Get-ComposeHint) logs $svc', or re-run .\deploy.ps1 -Deploy"
+                Write-CheckFail "$svc is not running, though the rest of the stack is -- see '$(Get-ComposeHint) logs $svc', or re-run .\deploy.ps1 -Deploy$(Get-S3Hint $svc)"
                 continue
             }
             $parts = $state -split ' ', 2
@@ -1571,9 +1741,9 @@ function Test-CheckServices {
             } elseif ($status -eq 'running' -and $health -eq 'starting') {
                 Write-CheckWarn "$svc is running, but its health check hasn't passed yet (TileserverGL takes a few minutes to open the MBTiles) -- run the check again shortly"
             } elseif ($status -eq 'running') {
-                Write-CheckFail "$svc is running, but its health check reports $health -- see '$(Get-ComposeHint) logs $svc'"
+                Write-CheckFail "$svc is running, but its health check reports $health -- see '$(Get-ComposeHint) logs $svc'$(Get-S3Hint $svc)"
             } else {
-                Write-CheckFail "$svc is $status, not running -- see '$(Get-ComposeHint) logs $svc'"
+                Write-CheckFail "$svc is $status, not running -- see '$(Get-ComposeHint) logs $svc'$(Get-S3Hint $svc)"
             }
         }
     }
