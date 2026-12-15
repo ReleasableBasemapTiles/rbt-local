@@ -155,7 +155,8 @@ order listed here, regardless of the order given on the command line):
               tileservergl container (it reads MBTiles and styles only at
               startup) and empty nginx's tile cache, restarting nginx if it
               is running. Run this yourself after changing MBTiles or
-              styles by hand.
+              styles by hand, or replacing the PMTiles a PMTILES_*_URL
+              points at.
   --deploy    Start Docker if it isn't running, then run
               `docker compose up -d --wait --remove-orphans`, failing if any
               service doesn't become healthy. --remove-orphans also removes
@@ -235,6 +236,17 @@ same key in .env):
                            RBT.mbtiles (only used with --4087).
   S3_BUCKET_TERRAIN_4087  Same as S3_BUCKET_TERRAIN, but for the EPSG:4087
                            TERRAIN.mbtiles (only used with --4087).
+
+Serving the map data as PMTiles instead (see docs/deployment-pmtiles-s3.md):
+set these in .env, not just in your shell, because Compose passes them to
+the tileserver containers, which then read RBT.pmtiles and TERRAIN.pmtiles
+from there with the AWS SDK's default credentials (on EC2, the instance's
+role). For a projection served this way, --download, --deploy and --check
+skip its MBTiles.
+  PMTILES_3857_URL   Bucket and prefix holding the EPSG:3857 RBT.pmtiles
+                      and TERRAIN.pmtiles, e.g. s3://my-bucket/pmtiles/3857.
+  PMTILES_4087_URL   Same, for the EPSG:4087 files (only used with --4087).
+  AWS_REGION         The bucket's region (TileserverGL assumes us-east-1).
 
 Re-running this script is safe: package installs are skipped when already
 present. TERRAIN.mbtiles is only downloaded once (it never changes upstream).
@@ -665,6 +677,55 @@ s3_aws() {
   fi
 }
 
+# PMTILES_3857_URL and PMTILES_4087_URL (environment or .env) make that
+# projection's tileserver container read RBT.pmtiles and TERRAIN.pmtiles from
+# the URL instead of the MBTiles in tileserver/data/<epsg>/ (see
+# tileserver/config/start-tileserver.sh and docs/deployment-pmtiles-s3.md).
+# Compose hands the variable to the container; these let the steps here skip
+# what that projection no longer needs: its MBTiles, and their download.
+
+# True when $1 (3857 or 4087) is served from PMTiles. Any non-empty value
+# counts, as it does for the container, so a bad one is reported rather
+# than ignored.
+uses_pmtiles() {
+  local var="PMTILES_$1_URL"
+  [[ -n "${!var:-}" ]]
+}
+
+# Prints $1's PMTiles URL without trailing slashes, the way
+# start-tileserver.sh uses it.
+pmtiles_url() {
+  local var="PMTILES_$1_URL" url
+  url="${!var:-}"
+  while [[ "$url" == */ ]]; do
+    url="${url%/}"
+  done
+  printf '%s' "$url"
+}
+
+# Prints what is wrong with $1's PMTiles URL, or nothing. The same two rules
+# start-tileserver.sh applies in the container, checked here first so a
+# mistake fails in seconds rather than as a container that keeps restarting.
+pmtiles_url_problem() {
+  local var="PMTILES_$1_URL" url
+  url="$(pmtiles_url "$1")"
+  case "$url" in
+    s3://?* | http://?* | https://?* | /?*) ;;
+    *)
+      echo "$var='${!var:-}' must be an s3://bucket/prefix, an http(s):// URL, or an absolute path inside the container"
+      return 0
+      ;;
+  esac
+  # TileserverGL 5.7.0 matches a style's source to the first data entry
+  # whose file path merely contains the source's name, so a URL with RBT in
+  # it could draw TERRAIN.pmtiles where RBT.pmtiles belongs.
+  case "$url" in
+    *RBT* | *TERRAIN*)
+      echo "$var='$url' contains RBT or TERRAIN, which makes TileserverGL pick the wrong file for a style's source -- keep the PMTiles under a prefix without those words"
+      ;;
+  esac
+}
+
 # Portable stat/date helpers -- GNU coreutils (Linux) and BSD (macOS) accept
 # different flags for both. `file_mtime_epoch`/`format_epoch` cover the
 # stat/date-formatting direction; `parse_iso8601_epoch` covers parsing S3's
@@ -879,20 +940,38 @@ fetch_mbtiles() {
 }
 
 download_mbtiles() {
+  # The --4087 stack still runs the EPSG:3857 tileservergl container too
+  # (see docker-compose.4087.yaml), so the EPSG:3857 files are always
+  # wanted, and --4087 adds the second container's EPSG:4087 files -- except
+  # for a projection whose data is served from PMTiles (PMTILES_<epsg>_URL),
+  # which needs no MBTiles at all.
+  local fetch_3857=1 fetch_4087="$USE_4087"
+  if uses_pmtiles 3857; then
+    log "Skipping the EPSG:3857 MBTiles: PMTILES_3857_URL serves that data from $(pmtiles_url 3857)"
+    fetch_3857=0
+  fi
+  if [[ "$USE_4087" -eq 1 ]] && uses_pmtiles 4087; then
+    log "Skipping the EPSG:4087 MBTiles: PMTILES_4087_URL serves that data from $(pmtiles_url 4087)"
+    fetch_4087=0
+  fi
+  if [[ "$fetch_3857" -eq 0 && "$fetch_4087" -eq 0 ]]; then
+    return 0
+  fi
+
   command -v aws >/dev/null 2>&1 ||
     die "The AWS CLI (aws) isn't installed. Run ./deploy.sh --init to install it, or install it yourself (docs/install-macos.md, docs/install-linux.md), then re-run."
-  mkdir -p "$DATA_DIR_3857"
 
-  fetch_mbtiles S3_BUCKET_RBT "$RBT_FILE_3857" 1 "$PUBLIC_S3_PREFIX_3857"
-  fetch_mbtiles S3_BUCKET_TERRAIN "$TERRAIN_FILE_3857" 0 "$PUBLIC_S3_PREFIX_3857"
+  if [[ "$fetch_3857" -eq 1 ]]; then
+    mkdir -p "$DATA_DIR_3857"
 
-  [[ -s "$RBT_FILE_3857" ]] || die "$RBT_FILE_3857 is missing or empty after download"
-  [[ -s "$TERRAIN_FILE_3857" ]] || die "$TERRAIN_FILE_3857 is missing or empty after download"
+    fetch_mbtiles S3_BUCKET_RBT "$RBT_FILE_3857" 1 "$PUBLIC_S3_PREFIX_3857"
+    fetch_mbtiles S3_BUCKET_TERRAIN "$TERRAIN_FILE_3857" 0 "$PUBLIC_S3_PREFIX_3857"
 
-  # The --4087 stack still runs the EPSG:3857 tileservergl container too
-  # (see docker-compose.4087.yaml), so the downloads above always run;
-  # this just adds the second container's EPSG:4087 MBTiles alongside them.
-  if [[ "$USE_4087" -eq 1 ]]; then
+    [[ -s "$RBT_FILE_3857" ]] || die "$RBT_FILE_3857 is missing or empty after download"
+    [[ -s "$TERRAIN_FILE_3857" ]] || die "$TERRAIN_FILE_3857 is missing or empty after download"
+  fi
+
+  if [[ "$fetch_4087" -eq 1 ]]; then
     mkdir -p "$DATA_DIR_4087"
 
     fetch_mbtiles S3_BUCKET_RBT_4087 "$RBT_FILE_4087" 1 "$PUBLIC_S3_PREFIX_4087"
@@ -1033,16 +1112,30 @@ check_uwsgi_settings() {
 # there: a tileservergl without data never becomes healthy, which would
 # otherwise be reported only after the full build and a 10-minute wait.
 require_mbtiles() {
-  local file missing="" files=("$RBT_FILE_3857" "$TERRAIN_FILE_3857")
-  if [[ "$USE_4087" -eq 1 ]]; then
-    files+=("$RBT_FILE_4087" "$TERRAIN_FILE_4087")
-  fi
-  for file in "${files[@]}"; do
-    if [[ ! -s "$file" ]]; then
-      missing="$missing
-  $file"
+  local epsg problem file missing=""
+  local files=()
+  for epsg in 3857 4087; do
+    if [[ "$epsg" == 4087 && "$USE_4087" -eq 0 ]]; then
+      continue
+    fi
+    if uses_pmtiles "$epsg"; then
+      problem="$(pmtiles_url_problem "$epsg")"
+      [[ -z "$problem" ]] || die "$problem (see docs/deployment-pmtiles-s3.md)."
+    elif [[ "$epsg" == 3857 ]]; then
+      files+=("$RBT_FILE_3857" "$TERRAIN_FILE_3857")
+    else
+      files+=("$RBT_FILE_4087" "$TERRAIN_FILE_4087")
     fi
   done
+  # Guarded: expanding an empty array is an error under `set -u` in bash 3.2.
+  if [[ ${#files[@]} -gt 0 ]]; then
+    for file in "${files[@]}"; do
+      if [[ ! -s "$file" ]]; then
+        missing="$missing
+  $file"
+      fi
+    done
+  fi
   if [[ -n "$missing" ]]; then
     die "These map data files are missing or empty:$missing
 Download them with ./deploy.sh --download (add --4087 for the EPSG:4087 stack), or see the README's 'Get the Map Data'."
@@ -1130,6 +1223,12 @@ describe_run() {
   if [[ "$WITH_NGINX" -eq 0 ]]; then nginx="without nginx"; fi
 
   log "This run: steps${steps:- (none)}; $stack, $nginx"
+  if uses_pmtiles 3857; then
+    echo "    EPSG:3857 map data: RBT.pmtiles and TERRAIN.pmtiles in $(pmtiles_url 3857) (PMTILES_3857_URL)"
+  fi
+  if [[ "$USE_4087" -eq 1 ]] && uses_pmtiles 4087; then
+    echo "    EPSG:4087 map data: RBT.pmtiles and TERRAIN.pmtiles in $(pmtiles_url 4087) (PMTILES_4087_URL)"
+  fi
   if [[ "$STEP_SELECTED" -eq 0 ]]; then
     echo "    No step flag was given, so every step runs: installing missing prerequisites,"
     echo "    downloading any missing or newer map data, and deploying. To run only some"
@@ -1421,11 +1520,71 @@ check_mbtiles_file() {
 }
 
 check_mbtiles() {
-  check_mbtiles_file S3_BUCKET_RBT "$RBT_FILE_3857" 1 "$PUBLIC_S3_PREFIX_3857"
-  check_mbtiles_file S3_BUCKET_TERRAIN "$TERRAIN_FILE_3857" 0 "$PUBLIC_S3_PREFIX_3857"
+  if uses_pmtiles 3857; then
+    check_pmtiles 3857
+  else
+    check_mbtiles_file S3_BUCKET_RBT "$RBT_FILE_3857" 1 "$PUBLIC_S3_PREFIX_3857"
+    check_mbtiles_file S3_BUCKET_TERRAIN "$TERRAIN_FILE_3857" 0 "$PUBLIC_S3_PREFIX_3857"
+  fi
   if [[ "$USE_4087" -eq 1 ]]; then
-    check_mbtiles_file S3_BUCKET_RBT_4087 "$RBT_FILE_4087" 1 "$PUBLIC_S3_PREFIX_4087"
-    check_mbtiles_file S3_BUCKET_TERRAIN_4087 "$TERRAIN_FILE_4087" 0 "$PUBLIC_S3_PREFIX_4087"
+    if uses_pmtiles 4087; then
+      check_pmtiles 4087
+    else
+      check_mbtiles_file S3_BUCKET_RBT_4087 "$RBT_FILE_4087" 1 "$PUBLIC_S3_PREFIX_4087"
+      check_mbtiles_file S3_BUCKET_TERRAIN_4087 "$TERRAIN_FILE_4087" 0 "$PUBLIC_S3_PREFIX_4087"
+    fi
+  fi
+}
+
+# A projection served from PMTiles (PMTILES_<epsg>_URL): is its URL usable,
+# and, for an s3:// one when aws is installed, can this machine see both
+# files with its own AWS credentials? Only the container's reading matters,
+# and its credentials can differ from this shell's (AWS_PROFILE isn't passed
+# to it, and it reaches the EC2 instance role through one more network hop),
+# so a failed look here is a WARN. The container's health check, in
+# check_services, is what FAILs when the container can't read them. Needs no
+# disk, so it adds nothing to CHECK_NEEDED_BYTES.
+check_pmtiles() {
+  local epsg="$1" url problem name info size
+  local var="PMTILES_$1_URL"
+  problem="$(pmtiles_url_problem "$epsg")"
+  if [[ -n "$problem" ]]; then
+    check_fail "$problem (see docs/deployment-pmtiles-s3.md)"
+    return 0
+  fi
+  url="$(pmtiles_url "$epsg")"
+  if [[ "$url" != s3://* ]]; then
+    check_pass "EPSG:$epsg map data is RBT.pmtiles and TERRAIN.pmtiles in $url ($var), which only the tileserver container reads"
+    return 0
+  fi
+  if ! command -v aws >/dev/null 2>&1; then
+    check_pass "EPSG:$epsg map data is RBT.pmtiles and TERRAIN.pmtiles in $url ($var); aws isn't installed, so this machine didn't look for them"
+    return 0
+  fi
+  for name in RBT TERRAIN; do
+    # TileserverGL's own default region when AWS_REGION is unset.
+    if info="$(AWS_MAX_ATTEMPTS=1 remote_object_info 0 "$url/$name.pmtiles" \
+      --region "${AWS_REGION:-us-east-1}" --cli-connect-timeout 5 --cli-read-timeout 15)"; then
+      read -r _ size <<<"$info"
+      check_pass "$url/$name.pmtiles ($(format_bytes "$size")), served from S3 ($var)"
+    else
+      check_warn "$url/$name.pmtiles couldn't be read with this machine's AWS credentials (missing, no s3:GetObject, or offline?) -- the tileserver container reads it with its own; see docs/deployment-pmtiles-s3.md"
+    fi
+  done
+}
+
+# For a tileserver container whose map data is on S3, where to look when it
+# won't stay up; nothing for any other service.
+s3_hint() {
+  local epsg url
+  case "$1" in
+    tileservergl) epsg=3857 ;;
+    tileservergl4087) epsg=4087 ;;
+    *) return 0 ;;
+  esac
+  url="$(pmtiles_url "$epsg")"
+  if [[ "$url" == s3://* ]]; then
+    printf ' (it reads its map data from %s: look in its log for S3 or credential errors, and see "TileserverGL Restarts When Reading PMTiles from S3" in docs/troubleshooting.md)' "$url"
   fi
 }
 
@@ -1527,7 +1686,7 @@ check_services() {
       svc="${expected[i]}"
       state="${states[i]}"
       if [[ -z "$state" ]]; then
-        check_fail "$svc is not running, though the rest of the stack is -- see '$(compose_hint) logs $svc', or re-run ./deploy.sh --deploy"
+        check_fail "$svc is not running, though the rest of the stack is -- see '$(compose_hint) logs $svc', or re-run ./deploy.sh --deploy$(s3_hint "$svc")"
         continue
       fi
       read -r status health <<<"$state"
@@ -1540,9 +1699,9 @@ check_services() {
         running:starting)
           check_warn "$svc is running, but its health check hasn't passed yet (TileserverGL takes a few minutes to open the MBTiles) -- run the check again shortly" ;;
         running:*)
-          check_fail "$svc is running, but its health check reports $health -- see '$(compose_hint) logs $svc'" ;;
+          check_fail "$svc is running, but its health check reports $health -- see '$(compose_hint) logs $svc'$(s3_hint "$svc")" ;;
         *)
-          check_fail "$svc is $status, not running -- see '$(compose_hint) logs $svc'" ;;
+          check_fail "$svc is $status, not running -- see '$(compose_hint) logs $svc'$(s3_hint "$svc")" ;;
       esac
     done
   fi

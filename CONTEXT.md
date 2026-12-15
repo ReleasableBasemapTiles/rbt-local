@@ -19,6 +19,7 @@ Releasable Basemap Tiles (RBT) lets U.S. services and international coalition pa
 - **ReleasableBasemapTiles/charts** holds the Helm charts for Kubernetes/OpenShift. They deploy the MapProxy image this repo publishes; this repo covers Docker only.
 - **The MapProxy image** is built from `Dockerfile.mapproxy` and published as `ghcr.io/releasablebasemaptiles/rbt-local/mapproxy` (`8.1.0` and `latest` from `main`).
 - **The public mirror** is a read-only, S3-compatible (RustFS) endpoint that the deploy scripts download the MBTiles from, anonymously.
+- **An operator's own S3 bucket** can instead hold the same data as PMTiles, which TileserverGL reads in place (an S3 PMTiles Source), with the host's AWS credentials.
 - **The docs site**, https://releasablebasemaptiles.github.io/rbt-local/, is built from README, `docs/` and `CHANGELOG.md`.
 
 ### Design decisions
@@ -29,6 +30,7 @@ Releasable Basemap Tiles (RBT) lets U.S. services and international coalition pa
 - **The EPSG:4087 deployment.** Reprojecting Web Mercator to EPSG:4326 resamples nonlinearly away from the equator. EPSG:4087 shares EPSG:4326's linear scaling, and their level-0 resolutions match, so 4087 to 4326 is a pure unit conversion and the EPSG:4326 layers come out sharper. The cost is a second TileserverGL and a second pair of MBTiles.
 - **nginx is optional.** MapProxy and TileserverGL always publish their own ports, on their native paths. Without nginx those ports are the only way in, ready to sit behind an AWS ALB or CloudFront, which then takes over caching.
 - **The deploy scripts do the whole job.** They install the prerequisites for each OS, download the data, and start the stack. Every step is safe to re-run, and each has a manual equivalent in the install guides.
+- **The map data can stay in S3.** TileserverGL 5.7.0 reads PMTiles from S3 itself, so on AWS a projection's data can be served from a bucket instead of hundreds of GB of local MBTiles. It is a `.env` setting (`PMTILES_3857_URL`, `PMTILES_4087_URL`), not a fifth Deployment: every Deployment can use it, and the styles don't change, because the data keeps its `RBT` and `TERRAIN` names.
 - **LF line endings are enforced.** A `uwsgi.ini` with Windows (CRLF) line endings stops uWSGI, so `.gitattributes` pins LF and `deploy.ps1` repairs clones made before that.
 
 ## Language
@@ -42,14 +44,21 @@ This repository: the single-host Docker Compose deployment of RBT.
 _Avoid_: "the chart" (that's ReleasableBasemapTiles/charts)
 
 **MBTiles**:
-A single SQLite file that holds a whole tile set. The stack reads exactly two per projection, with fixed names, from `tileserver/data/<epsg>/`.
+A single SQLite file that holds a whole tile set. By default the stack reads exactly two per projection, with fixed names, from `tileserver/data/<epsg>/`.
+
+**PMTiles**:
+A single-file tile archive laid out for HTTP range requests, so a server can read one tile at a time from object storage. The stack reads `RBT.pmtiles` and `TERRAIN.pmtiles`, the same data as the MBTiles pair, from an S3 PMTiles Source.
+
+**S3 PMTiles Source**:
+A projection whose map data TileserverGL reads as PMTiles from the URL in `PMTILES_3857_URL` or `PMTILES_4087_URL` (`.env`), usually `s3://bucket/prefix`, instead of the MBTiles in `tileserver/data/<epsg>/`. `tileserver/config/start-tileserver.sh` writes that container's copy of `config.json` at startup. It is independent of the Deployment, and the deploy scripts skip that projection's MBTiles.
+_Avoid_: "the S3 bucket" alone (the Public Mirror is S3-compatible too), "S3 deployment"
 
 **Vector Map**:
-`RBT.mbtiles`: the OpenStreetMap-derived vector tiles every style draws. It's updated periodically, and the deploy scripts download it again whenever the mirror's copy is newer.
+`RBT.mbtiles` (or `RBT.pmtiles` from an S3 PMTiles Source): the OpenStreetMap-derived vector tiles every style draws. It's updated periodically, and the deploy scripts download it again whenever the mirror's copy is newer.
 _Avoid_: "the RBT data", "the basemap file"
 
 **Terrain**:
-`TERRAIN.mbtiles`: Mapbox-encoded raster-DEM tiles (256px), made from USGS SRTM data, that the styles use for hillshading. Downloaded once; it doesn't change.
+`TERRAIN.mbtiles` (or `TERRAIN.pmtiles`): Mapbox-encoded raster-DEM tiles (256px), made from USGS SRTM data, that the styles use for hillshading. Downloaded once; it doesn't change.
 _Avoid_: hillshade tiles, DEM file
 
 **Public Mirror**:
@@ -68,7 +77,7 @@ RBT-OVERLAY: the only transparent style, drawn on top of imagery.
 _Avoid_: "overlay" on its own (see Compose Overlay and MapProxy Overlay)
 
 **TileserverGL**:
-The renderer (`maptiler/tileserver-gl`). It serves the styles, fonts, vector tiles and rendered PNG tiles from the MBTiles mounted at `/data`, and reads the MBTiles and styles only at startup. It runs as the `tileservergl` service (EPSG:3857 data) and, in the EPSG:4087 deployments, also as `tileservergl4087` (EPSG:4087 data); the two share one config, style set and font set.
+The renderer (`maptiler/tileserver-gl`). It serves the styles, fonts, vector tiles and rendered PNG tiles from the MBTiles mounted at `/data`, or from an S3 PMTiles Source, and reads the MBTiles and styles only at startup. It runs as the `tileservergl` service (EPSG:3857 data) and, in the EPSG:4087 deployments, also as `tileservergl4087` (EPSG:4087 data); the two share one config, style set and font set.
 _Avoid_: "tileserver" for the software (that's the directory)
 
 **MapProxy**:
@@ -157,6 +166,7 @@ A `v*` tag of this repository (Semantic Versioning), recorded in `CHANGELOG.md` 
 - "tileserver" was used for the `tileserver/` directory, the `tileservergl` service and TileserverGL itself.
 - "source" was used for a MapProxy **Source** and for a `style.json` source; "layer" for a MapProxy **Layer** and for a style layer.
 - "default" was used for the **Default Deployment** and for the default values in `.env.example`.
+- "S3" was used for the **Public Mirror** (S3-compatible, downloaded from), an operator's own bucket for the MBTiles download (`S3_BUCKET_*`), and an **S3 PMTiles Source** (read in place, never downloaded).
 - "RBT" was used for the program, for `RBT.mbtiles` (the **Vector Map**), and for the `RBT` data key in `config.json`.
 - A Style's name (RBT-LIGHT: its directory, `config.json` key and URLs) differs from its `style.json` id (RBT-CANVAS-LIGHT). Only the name is used.
 - "8.1.0" is MapProxy's version and the MapProxy Image's tag, never a **Release** of this repository.

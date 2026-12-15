@@ -4,10 +4,12 @@
 # --deploy` on fixture MBTiles (see make-fixture-mbtiles.py), and it works on
 # any running stack, so you can aim it at your own.
 #
-#   .github/scripts/smoke-test.sh [--4087]
+#   .github/scripts/smoke-test.sh [--4087] [--pmtiles]
 #
 # --4087 expects the EPSG:4087 stack (tileservergl4087 as well); without it,
-# the default stack with nginx. It reaches the stack on localhost at the ports
+# the default stack with nginx. --pmtiles expects the tileservers to serve
+# PMTiles (PMTILES_3857_URL, and PMTILES_4087_URL with --4087, set in .env);
+# without it, the MBTiles in tileserver/data/. It reaches the stack on localhost at the ports
 # in .env, or the defaults (NGINX_PORT 8082).
 #
 # It ends by running `./deploy.sh [--4087] --refresh`, to prove a refresh
@@ -32,6 +34,9 @@
 #     name the container's host and port, which a client behind a proxy can't use)
 #   - which MapProxy config was loaded, and, in the 4087 stack,
 #     /tileservergl4087/ answers
+#   - each tileserver serves the data it was meant to: PMTiles with
+#     --pmtiles (start-tileserver.sh wrote their config), MBTiles without,
+#     and its RBT and TERRAIN data answer
 #   - after --refresh, the same GetMap is a MISS again
 #
 # It runs every assertion and exits 1 at the end if any failed, so one run
@@ -43,14 +48,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 1
 
 USE_4087=0
-case "${1:-}" in
-  "") ;;
-  --4087) USE_4087=1 ;;
-  *)
-    echo "usage: ${BASH_SOURCE[0]} [--4087]" >&2
-    exit 2
-    ;;
-esac
+USE_PMTILES=0
+for arg in "$@"; do
+  case "$arg" in
+    --4087) USE_4087=1 ;;
+    --pmtiles) USE_PMTILES=1 ;;
+    *)
+      echo "usage: ${BASH_SOURCE[0]} [--4087] [--pmtiles]" >&2
+      exit 2
+      ;;
+  esac
+done
 
 # Ports as docker-compose.yaml reads them: the environment first, then .env.
 env_value() {
@@ -228,6 +236,37 @@ check_mapproxy_config() {
   fi
 }
 
+# check_data_source CONTAINER PREFIX: CONTAINER serves PMTiles with --pmtiles
+# and MBTiles without, judged by the lines start-tileserver.sh logs when it
+# writes the PMTiles config, and its RBT and TERRAIN data answer through
+# nginx's PREFIX. A stack that silently fell back to MBTiles would still
+# render: the fixtures are the same tiles either way.
+check_data_source() {
+  local container="$1" prefix="$2" log id
+  log="$(docker logs "$container" 2>&1)"
+  if [ "$USE_PMTILES" -eq 1 ]; then
+    for id in RBT TERRAIN; do
+      if grep -q "data \"$id\" reads .*/$id\.pmtiles" <<<"$log"; then
+        pass "$container serves $id from PMTiles"
+      else
+        fail "$container's log doesn't show start-tileserver.sh pointing $id at $id.pmtiles (is PMTILES_*_URL set in .env?)"
+      fi
+    done
+  elif grep -q 'start-tileserver.sh: data ' <<<"$log"; then
+    fail "$container serves PMTiles, but this run expected MBTiles (PMTILES_*_URL is set; pass --pmtiles)"
+  else
+    pass "$container serves the MBTiles"
+  fi
+  for id in RBT TERRAIN; do
+    fetch "$BASE$prefix/data/$id.json"
+    if [ "$HTTP_CODE" = "200" ] && grep -q '"tiles"' "$WORK/body"; then
+      pass "$prefix/data/$id.json answers"
+    else
+      fail "$prefix/data/$id.json: HTTP $HTTP_CODE, expected a TileJSON"
+    fi
+  done
+}
+
 refresh_stack() {
   local flag=""
   [ "$USE_4087" -eq 1 ] && flag="--4087"
@@ -237,7 +276,7 @@ refresh_stack() {
   ./deploy.sh $flag --refresh || fail "./deploy.sh ${flag:+$flag }--refresh failed"
 }
 
-echo "Smoke test against $BASE ($([ "$USE_4087" -eq 1 ] && echo "EPSG:4087 stack" || echo "default stack"), $STYLE_COUNT styles)"
+echo "Smoke test against $BASE ($([ "$USE_4087" -eq 1 ] && echo "EPSG:4087 stack" || echo "default stack"), $([ "$USE_PMTILES" -eq 1 ] && echo PMTiles || echo MBTiles), $STYLE_COUNT styles)"
 
 check_containers
 
@@ -270,6 +309,7 @@ fi
 
 check_redirect
 check_mapproxy_config
+check_data_source tileservergl /tileservergl
 
 if [ "$USE_4087" -eq 1 ]; then
   check_styles "/tileservergl4087/styles.json" "$BASE/tileservergl4087/styles.json"
@@ -279,6 +319,7 @@ if [ "$USE_4087" -eq 1 ]; then
   else
     fail "/tileservergl4087/: HTTP $HTTP_CODE, expected 200"
   fi
+  check_data_source tileservergl4087 /tileservergl4087
 fi
 
 refresh_stack

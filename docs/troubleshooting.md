@@ -69,7 +69,7 @@ This means nginx can't reach MapProxy at `mapproxy:5000`: the container is stopp
 
 ## Maps Still Show Old Data or an Old Style
 
-nginx keeps each map image it serves for 30 days (see [Tile Caching](architecture.md#tile-caching)), and TileserverGL reads MBTiles and styles only at startup, so neither notices when you replace them.
+nginx keeps each map image it serves for 30 days (see [Tile Caching](architecture.md#tile-caching)), and TileserverGL reads MBTiles and styles only at startup (and keeps what it has read of a PMTiles file's index in memory), so neither notices when you replace them.
 
 - **Solution**: Run `./deploy.sh --refresh` (or `.\deploy.ps1 -Refresh`), adding `--4087`/`-Use4087` for the EPSG:4087 deployment: it restarts TileserverGL and empties nginx's cache. Browsers and GIS clients keep their own tile caches too -- reload without them (Ctrl+Shift+R in a browser, or clear QGIS's network cache under **Settings -> Options -> Network**).
 
@@ -86,10 +86,28 @@ nginx keeps each map image it serves for 30 days (see [Tile Caching](architectur
 The deploy scripts start the stack with `docker compose up -d --wait --wait-timeout 600 --remove-orphans` and give up after 10 minutes. TileserverGL alone is allowed 3 minutes before its first health check counts, because it opens the MBTiles files at startup. The script has already checked, before building anything, that the MBTiles exist and aren't empty, and that `UWSGI_CHEAPER` is lower than `UWSGI_PROCESSES`, so those two causes are ruled out when you get here.
 
 - **Solution**: Run `docker compose ps` to see which service is unhealthy or restarting, then `docker compose logs --tail 50 <service>`. Common causes:
-  - `tileservergl` -- the MBTiles are missing or incomplete (see the sections on blank styles and interrupted downloads), or the container ran out of memory (`docker inspect -f '{{.State.OOMKilled}}' tileservergl` prints `true`; see the memory sections below).
+  - `tileservergl` -- the MBTiles are missing or incomplete (see the sections on blank styles and interrupted downloads), or the container ran out of memory (`docker inspect -f '{{.State.OOMKilled}}' tileservergl` prints `true`; see the memory sections below). With its data served from S3, see the next section.
   - `mapproxy` -- it couldn't load its configuration (see the 502 section above), or hit the file-permission problem described under "`mapproxy` Container Exits".
   - Any service -- a port conflict (see "Port Is Already Allocated" above).
 - Running the deploy again is safe once the cause is fixed.
+
+## TileserverGL Restarts When Reading PMTiles from S3
+
+This applies when `PMTILES_3857_URL` or `PMTILES_4087_URL` is set in `.env` (see [Serving the Map Data from S3](deployment-pmtiles-s3.md)). TileserverGL opens the PMTiles in S3 as it starts, and stops when it can't, so the container restarts over and over: `./deploy.sh --check` reports it `restarting` or unhealthy, and a deploy stops with "did not start or become healthy".
+
+- **Find the reason** in the container's log (`tileservergl4087` for the EPSG:4087 data):
+
+    ```bash
+    docker logs --tail 30 tileservergl 2>&1
+    ```
+
+- **`Could not load credentials from any providers`**: the container found no AWS credentials. On EC2, check that the instance has an IAM role, and that its metadata hop limit is 2 or more -- the containers reach the instance metadata service through one more network hop than the host does, so `aws` on the host can work while the containers fail. [What you need](deployment-pmtiles-s3.md#what-you-need) has the commands. Off EC2, the containers get no credentials at all; serve the MBTiles there.
+- **`AccessDenied` or `403`**: the role can't read that file. Give it `s3:GetObject` on the prefix. Without `s3:ListBucket`, S3 also answers 403 for a file that doesn't exist, so check the name too: `aws s3 ls s3://my-bucket/pmtiles/3857/` should list `RBT.pmtiles` and `TERRAIN.pmtiles`.
+- **`NoSuchKey`, `NotFound` or `404`**: the URL or a filename is wrong. The files must be named exactly `RBT.pmtiles` and `TERRAIN.pmtiles`, directly under the URL.
+- **`PermanentRedirect`, `301`, or "must be addressed using the specified endpoint"**: the bucket isn't in `us-east-1`. Set `AWS_REGION` in `.env` to its region.
+- **`PMTILES_URL=... must be an s3://bucket/prefix ...` or `... contains RBT or TERRAIN ...`**: the value in `.env` isn't usable; the message says why. `./deploy.sh --check` reports the same before anything starts.
+
+After fixing the cause, run `./deploy.sh --deploy` again (with your deployment's flags). A change to `.env` reaches the containers only when they are recreated, which the deploy does.
 
 ## Docker or Docker Compose Is Too Old
 

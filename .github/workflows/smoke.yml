@@ -11,8 +11,12 @@
 # assertions are in .github/scripts/smoke-test.sh, which you can run against a
 # stack of your own.
 #
-# Two jobs, the default stack and the EPSG:4087 stack, both with nginx. Only
-# changes that can affect a running stack start it.
+# Three jobs, all with nginx: the default stack, the EPSG:4087 stack, and the
+# EPSG:4087 stack serving PMTiles fixtures through PMTILES_3857_URL and
+# PMTILES_4087_URL (see docs/deployment-pmtiles-s3.md), which covers both
+# tileserver containers. That leg can't reach S3, so it proves the PMTiles
+# path (start-tileserver.sh, the styles finding the data, rendering), not S3
+# credentials. Only changes that can affect a running stack start it.
 
 name: Smoke test
 
@@ -67,8 +71,13 @@ jobs:
         include:
           - name: default stack
             flags: ""
+            pmtiles: false
           - name: EPSG:4087 stack
             flags: "--4087"
+            pmtiles: false
+          - name: EPSG:4087 stack from PMTiles
+            flags: "--4087"
+            pmtiles: true
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -102,7 +111,18 @@ jobs:
           cache-to: type=gha,mode=max,scope=smoke-mapproxy,ignore-error=true
 
       - name: Write fixture MBTiles
+        if: ${{ !matrix.pmtiles }}
         run: python3 .github/scripts/make-fixture-mbtiles.py
+
+      # Only PMTiles, so a stack that fell back to MBTiles would have nothing
+      # to serve. /data is each tileserver container's own data mount, where
+      # the fixtures land; .env is where Compose and deploy.sh both read
+      # these, as on a real host.
+      - name: Write fixture PMTiles
+        if: ${{ matrix.pmtiles }}
+        run: |
+          python3 .github/scripts/make-fixture-mbtiles.py --pmtiles
+          printf '%s\n' PMTILES_3857_URL=/data PMTILES_4087_URL=/data > .env
 
       # --perm gives the MapProxy container's user the runtime directories,
       # as on any fresh Linux clone. Docker is already on the runner, so no
@@ -114,7 +134,7 @@ jobs:
         run: ./deploy.sh ${{ matrix.flags }} --check
 
       - name: Smoke test
-        run: .github/scripts/smoke-test.sh ${{ matrix.flags }}
+        run: .github/scripts/smoke-test.sh ${{ matrix.flags }} ${{ matrix.pmtiles && '--pmtiles' || '' }}
 
       - name: Container logs
         if: failure()

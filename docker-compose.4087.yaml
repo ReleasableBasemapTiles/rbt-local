@@ -50,7 +50,14 @@ services:
       - ./tileserver/fonts:/fonts:ro
       - ./tileserver/styles:/styles:ro
       - ./tileserver/config:/config:ro
-    command: ["-c", "/config/config.json"]
+    # As in tileservergl (docker-compose.yaml), but from PMTILES_4087_URL:
+    # set it in .env (such as s3://my-bucket/pmtiles/4087) to serve the
+    # EPSG:4087 RBT.pmtiles and TERRAIN.pmtiles from there instead of the
+    # MBTiles in /data.
+    environment:
+      - PMTILES_URL=${PMTILES_4087_URL:-}
+      - AWS_REGION
+    command: ["bash", "/config/start-tileserver.sh"]
     restart: unless-stopped
     logging: *logging
     shm_size: ${TILESERVER_SHM_SIZE:-2gb}

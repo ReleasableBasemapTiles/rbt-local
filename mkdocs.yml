@@ -65,5 +65,6 @@ nav:
   - Advanced:
       - Without nginx: advanced-deployment.md
       - EPSG:4087: deployment-4087.md
+      - Map data from S3 (PMTiles): deployment-pmtiles-s3.md
   - Troubleshooting: troubleshooting.md
   - Release notes: release-notes.md
