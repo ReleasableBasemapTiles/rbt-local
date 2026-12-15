@@ -31,6 +31,7 @@ Releasable Basemap Tiles (RBT) lets U.S. services and international coalition pa
 - **nginx is optional.** MapProxy and TileserverGL always publish their own ports, on their native paths. Without nginx those ports are the only way in, ready to sit behind an AWS ALB or CloudFront, which then takes over caching.
 - **The deploy scripts do the whole job.** They install the prerequisites for each OS, download the data, and start the stack. Every step is safe to re-run, and each has a manual equivalent in the install guides.
 - **The map data can stay in S3.** TileserverGL 5.7.0 reads PMTiles from S3 itself, so on AWS a projection's data can be served from a bucket instead of hundreds of GB of local MBTiles. It is a `.env` setting (`PMTILES_3857_URL`, `PMTILES_4087_URL`), not a fifth Deployment: every Deployment can use it, and the styles don't change, because the data keeps its `RBT` and `TERRAIN` names.
+- **Labels are drawn whole across tiles.** TileserverGL draws each raster tile on its own, so a label that crosses a tile edge -- common with the canvas styles' widely spaced country names -- would be cut off there. `tileMargin` in `config.json` draws every tile with a margin and crops it, at about four times the drawing work for each image nginx hasn't cached; nginx's cache keeps that cost to once per image.
 - **LF line endings are enforced.** A `uwsgi.ini` with Windows (CRLF) line endings stops uWSGI, so `.gitattributes` pins LF and `deploy.ps1` repairs clones made before that.
 
 ## Language

@@ -73,6 +73,21 @@ nginx keeps each map image it serves for 30 days (see [Tile Caching](architectur
 
 - **Solution**: Run `./deploy.sh --refresh` (or `.\deploy.ps1 -Refresh`), adding `--4087`/`-Use4087` for the EPSG:4087 deployment: it restarts TileserverGL and empties nginx's cache. Browsers and GIS clients keep their own tile caches too -- reload without them (Ctrl+Shift+R in a browser, or clear QGIS's network cache under **Settings -> Options -> Network**).
 
+## Labels Are Cut Off at Tile Edges
+
+TileserverGL draws each map image -- a 512px tile -- on its own, so a label that reaches past the tile's edge is cut off there unless the renderer also draws the area around the tile. The canvas styles (`RBT-LIGHT`, `RBT-BROWN`, `RBT-GRAY`) space out the letters of country and region names, so at medium zooms one name can span two or three tiles ([issue #27](https://github.com/ReleasableBasemapTiles/rbt-local/issues/27)).
+
+[`tileserver/config/config.json`](../tileserver/config/config.json) sets `"tileMargin": 256` to prevent that: TileserverGL draws each tile with 256 extra pixels on every side -- a 1024px square -- and crops it back to 512px, so a label that crosses an edge is drawn whole on both sides of it. The setting covers every style and both TileserverGL containers. It has a cost, paid only for images nginx hasn't cached yet:
+
+- Each image takes about four times the drawing work, and each renderer holds a four-times-larger image in memory while it draws.
+- Each image reads the map data around the tile too: up to 9 vector tiles instead of 1. With the data in S3, that means more `GET`s (see [Costs](deployment-pmtiles-s3.md#costs)).
+- Tiles are drawn by TileserverGL's static-map renderer pools instead of its tile pools (see [TileserverGL Uses Too Much Memory](#tileservergl-uses-too-much-memory-or-renders-slowly-under-load)).
+
+A label close to a tile's edge can still, rarely, show in one tile and not in its neighbour: each tile places its own labels, and a label that collides with another in one tile's view may not in the next.
+
+- **Labels are still cut off**: the images may come from a cache. Run `./deploy.sh --refresh` (add `--4087` for that deployment) and reload without the browser's cache (Ctrl+Shift+R).
+- **Images nginx hasn't cached are too slow**: lower the margin to `128`, which costs about 2.25 times the drawing work and still covers most labels, or set it to `0` to turn it off and accept cut labels. Then run `./deploy.sh --refresh` (or `.\deploy.ps1 -Refresh`, adding `--4087`/`-Use4087` for that deployment): TileserverGL reads the setting only at startup, and nginx would otherwise keep serving images drawn with the old margin.
+
 ## The Disk Fills Up, or a Download Was Interrupted
 
 - **The deploy scripts check first**: before each download they compare the file's size on the mirror with the free space on the drive and stop with "Not enough free disk space" instead of filling the disk. They also delete leftover partial files from an interrupted run, and after the download they stop if the file isn't the size the mirror reported (the bad file is removed, so the next run fetches it again). If the mirror's size can't be read, they say so and skip those checks.
@@ -207,13 +222,15 @@ TileserverGL renders raster tiles with pools of MapLibre renderers: one pool per
 - `minRendererPoolSizes` (`[4, 2]`): renderers each 1x and 2x pool creates at startup and keeps -- 6 styles x 2 request types x (4 + 2) = 72 in total.
 - `maxRendererPoolSizes` (`[16, 8]`): how far each pool grows under load before requests queue.
 - `maxScaleFactor` (`2`): the largest `@Nx` suffix served; `@3x` and up are rejected. None of the setups in [Connecting GIS Clients](gis-clients.md) requests more than `@2x`.
+- `tileMargin` (`256`): the extra pixels drawn around each tile so labels aren't cut at its edges (see [Labels Are Cut Off at Tile Edges](#labels-are-cut-off-at-tile-edges)). With a margin set, TileserverGL draws tiles with its static-map pools, so those are the ones that grow under load; the tile pools keep their startup renderers but stay idle. Each renderer also draws, and holds in memory, an image four times the size.
 
 To tune them:
 
 - **Too much memory**: lower the `maxRendererPoolSizes` entries, and the `minRendererPoolSizes` ones for fewer idle renderers.
 - **Slow at the start of a burst**: raise `minRendererPoolSizes` towards `maxRendererPoolSizes`, memory permitting, so fewer renderers are created on demand. TileserverGL's own defaults are `[8, 4, 2]`, `[16, 8, 4]` and `3` (168 renderers at startup here).
+- **Every image nginx hasn't cached is slow, even without load**: lower `tileMargin` to `128`, as [Labels Are Cut Off at Tile Edges](#labels-are-cut-off-at-tile-edges) describes.
 
-Restart TileserverGL after editing (`docker compose restart tileservergl`, plus `tileservergl4087` in the [EPSG:4087 stack](deployment-4087.md)).
+Restart TileserverGL after editing (`docker compose restart tileservergl`, plus `tileservergl4087` in the [EPSG:4087 stack](deployment-4087.md)). After changing `tileMargin`, run `./deploy.sh --refresh` instead, so nginx also drops the images drawn with the old margin.
 
 ## `deploy.sh --init` Times Out Waiting for the Docker Engine (macOS)
 
