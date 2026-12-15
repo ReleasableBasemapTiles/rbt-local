@@ -37,6 +37,10 @@
 #   - each tileserver serves the data it was meant to: PMTiles with
 #     --pmtiles (start-tileserver.sh wrote their config), MBTiles without,
 #     and its RBT and TERRAIN data answer
+#   - each tileserver's top-row z1 tile comes back 512px, and 1024px at @2x
+#     (config.json's tileMargin draws a bigger image and crops it, shifting
+#     the crop on the map's top and bottom rows; a bad crop errors or comes
+#     back the wrong size)
 #   - after --refresh, the same GetMap is a MISS again
 #
 # It runs every assertion and exits 1 at the end if any failed, so one run
@@ -101,6 +105,14 @@ header() {
 
 is_png() {
   [ "$(head -c 4 "$WORK/body" | tail -c 3)" = "PNG" ]
+}
+
+# png_size: WIDTHxHEIGHT of the PNG from the last fetch, from its IHDR chunk
+# (bytes 17-24, two big-endian 32-bit numbers). od and awk, not a tool the
+# runner may lack. NF == 8 skips the blank line BSD od adds at the end.
+png_size() {
+  od -An -tu1 -j16 -N8 "$WORK/body" |
+    awk 'NF == 8 { printf "%dx%d", (($1 * 256 + $2) * 256 + $3) * 256 + $4, (($5 * 256 + $6) * 256 + $7) * 256 + $8 }'
 }
 
 # WMS GetMap URL: LAYER SRS BBOX WIDTH HEIGHT
@@ -267,6 +279,34 @@ check_data_source() {
   done
 }
 
+# check_tile_size CONTAINER PREFIX: CONTAINER's z1 tile in the top row, at
+# 512px and @2x, comes back through nginx's PREFIX at the size asked for.
+# With tileMargin set in config.json, TileserverGL draws each tile with a
+# margin and crops it back, and on the top and bottom rows it shifts the crop
+# to where MapLibre moved the map; a crop gone wrong fails the request or
+# changes the size. The fixtures draw only a background, so this can't show
+# whether labels are whole -- just that the margin is cropped as it should be.
+# RUN_ID skips nginx's cache, so this is a fresh render.
+check_tile_size() {
+  local container="$1" prefix="$2" suffix want got path
+  for suffix in "" "@2x"; do
+    want=512x512
+    [ "$suffix" = "@2x" ] && want=1024x1024
+    path="$prefix/styles/RBT-TOPO/512/1/0/0$suffix.png"
+    fetch "$BASE$path?rbt_smoke=$RUN_ID"
+    if [ "$HTTP_CODE" != "200" ] || ! is_png; then
+      fail "$path: HTTP $HTTP_CODE, expected a PNG from $container"
+      continue
+    fi
+    got="$(png_size)"
+    if [ "$got" = "$want" ]; then
+      pass "$path is $got"
+    else
+      fail "$path is $got, expected $want (is tileMargin in config.json cropped correctly?)"
+    fi
+  done
+}
+
 refresh_stack() {
   local flag=""
   [ "$USE_4087" -eq 1 ] && flag="--4087"
@@ -310,6 +350,7 @@ fi
 check_redirect
 check_mapproxy_config
 check_data_source tileservergl /tileservergl
+check_tile_size tileservergl /tileservergl
 
 if [ "$USE_4087" -eq 1 ]; then
   check_styles "/tileservergl4087/styles.json" "$BASE/tileservergl4087/styles.json"
@@ -320,6 +361,7 @@ if [ "$USE_4087" -eq 1 ]; then
     fail "/tileservergl4087/: HTTP $HTTP_CODE, expected 200"
   fi
   check_data_source tileservergl4087 /tileservergl4087
+  check_tile_size tileservergl4087 /tileservergl4087
 fi
 
 refresh_stack
