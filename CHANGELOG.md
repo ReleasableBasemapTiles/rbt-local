@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Probe health checks every 5s at startup and require Docker 25
 - Stop EPSG:4326 requests segfaulting workers on amd64
 - Render raster tiles with a margin so wide labels aren't clipped
+- Lower tileMargin to 128 to fix zoom 2 in the raster viewer
 
 ### Security
 
