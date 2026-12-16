@@ -10,7 +10,7 @@
       "maxScaleFactor": 2,
       "minRendererPoolSizes": [4, 2],
       "maxRendererPoolSizes": [16, 8],
-      "tileMargin": 256
+      "tileMargin": 128
     },
     "data": {
       "TERRAIN": {
