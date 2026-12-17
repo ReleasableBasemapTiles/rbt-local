@@ -21,6 +21,7 @@ Releasable Basemap Tiles (RBT) lets U.S. services and international coalition pa
 - **The public mirror** is a read-only, S3-compatible (RustFS) endpoint that the deploy scripts download the MBTiles from, anonymously.
 - **An operator's own S3 bucket** can instead hold the same data as PMTiles, which TileserverGL reads in place (an S3 PMTiles Source), with the host's AWS credentials.
 - **The docs site**, https://releasablebasemaptiles.github.io/rbt-local/, is built from README, `docs/` and `CHANGELOG.md`.
+- **The hosted example** is a public RBT instance at `tileserver.releasablebasemaptiles.io` and `mapproxy.releasablebasemaptiles.io`, each service on its own host name with no path prefix. [docs/gis-clients.md](docs/gis-clients.md) gives its URLs next to the local ones, and it is where screenshots that show a URL are taken.
 
 ### Design decisions
 

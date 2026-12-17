@@ -32,6 +32,16 @@ MapProxy and TileserverGL each also publish their own port directly, bypassing n
 
 This is also what powers the nginx-free deployment described in [Advanced: Deploying Without nginx](advanced-deployment.md).
 
+### 4. Hosted Example
+
+A public RBT instance runs at `releasablebasemaptiles.io`, with the same styles and MapProxy layers as this stack. The walkthroughs below give its URLs next to the local ones, so you can try a GIS client against it before you deploy anything:
+
+- **TileserverGL web interface**: `https://tileserver.releasablebasemaptiles.io/`
+- **TileserverGL WMTS per style**: `https://tileserver.releasablebasemaptiles.io/styles/{style-id}/wmts.xml`
+- **MapProxy WMTS**: `https://mapproxy.releasablebasemaptiles.io/wmts/1.0.0/WMTSCapabilities.xml`
+
+Each service has its own host name there, so the paths carry no `/mapproxy` or `/tileservergl` prefix -- the same native paths as [Direct Access](#3-direct-access-optional).
+
 ## Connecting to MapProxy WMTS (Recommended for Performance)
 
 ### From QGIS
@@ -40,8 +50,10 @@ This is also what powers the nginx-free deployment described in [Advanced: Deplo
 2. Click **New** to create a new connection
 3. Enter the connection details:
    - **Name**: `RBT MapProxy WMTS`
-   - **URL**: `http://localhost:8082/mapproxy/wmts/1.0.0/WMTSCapabilities.xml`
-   - For production, replace `localhost:8082` with your deployment URL
+   - **URL**: one of
+     - Local: `http://localhost:8082/mapproxy/wmts/1.0.0/WMTSCapabilities.xml`
+     - Hosted example: `https://mapproxy.releasablebasemaptiles.io/wmts/1.0.0/WMTSCapabilities.xml`
+     - Production: the local URL, with `localhost:8082` replaced by your deployment URL
 4. Click **OK**, then click **Connect**
 5. Select the available layers and click **Add**
 6. The MapProxy layers are added to your map
@@ -49,82 +61,65 @@ This is also what powers the nginx-free deployment described in [Advanced: Deplo
 ### From ArcGIS Pro
 
 1. In the **Catalog** pane, right-click **Servers** and select **Add WMTS Server**
-2. Enter the Server URL:
-   - `http://localhost:8082/mapproxy/wmts/1.0.0/WMTSCapabilities.xml`
-   - For production, replace `localhost:8082` with your deployment URL
+2. Enter the Server URL, one of:
+   - Local: `http://localhost:8082/mapproxy/wmts/1.0.0/WMTSCapabilities.xml`
+   - Hosted example: `https://mapproxy.releasablebasemaptiles.io/wmts/1.0.0/WMTSCapabilities.xml`
+   - Production: the local URL, with `localhost:8082` replaced by your deployment URL
 3. Click **OK** to save the connection
 4. Expand the WMTS server connection and drag the desired layer to your map
 
 ## Connecting to TileserverGL WMTS (For Style Flexibility)
 
-The screenshots below come from an earlier, remote deployment, so they show its hostname and an old style ID, `RBT-TLM-3395`. On this stack the WMTS URL looks like `http://localhost:8082/tileservergl/styles/RBT-TOPO/wmts.xml`, with a style ID from [Available Styles](#available-styles-in-tileservergl), and every TileserverGL style is EPSG:3857.
+Each style has its own WMTS URL, built from a style ID in [Available Styles](#available-styles-in-tileservergl): `http://localhost:8082/tileservergl/styles/RBT-TOPO/wmts.xml` on this stack, or `https://tileserver.releasablebasemaptiles.io/styles/RBT-TOPO/wmts.xml` on the [hosted example](#4-hosted-example). Every TileserverGL style is EPSG:3857. The screenshot of the TileserverGL page below was taken on the hosted example; a local stack shows the same page.
 
 ### From QGIS
 
 1. Open the TileserverGL interface:
    - Local: `http://localhost:8082/tileservergl/`
+   - Hosted example: `https://tileserver.releasablebasemaptiles.io/`
    - Production: Replace with your deployment URL
-2. Find the style you want and right-click the **WMTS** button, then select **Copy Link Address**
-   - Example URL: `http://localhost:8082/tileservergl/styles/RBT-TOPO/wmts.xml`
+2. Find the style you want and right-click the **WMTS** link in its **services** row, then select **Copy Link Address**
+   - Local: `http://localhost:8082/tileservergl/styles/RBT-TOPO/wmts.xml`
+   - Hosted example: `https://tileserver.releasablebasemaptiles.io/styles/RBT-TOPO/wmts.xml`
+
+   ![TileserverGL page showing the RBT-TOPO style, with GL Style, TileJSON, WMTS and XYZ links in its services row](../images/wmts_url.png)
+
 3. In QGIS, right-click **WMS/WMTS** in the Browser panel and select **New Connection**
-
-   ![WMTS CONNECTION](../images/wmts_connection.png)
-
 4. Enter the connection details:
    - **Name**: Your chosen name (e.g., `RBT-TOPO`)
    - **URL**: The WMTS URL copied in step 2
    - **WMTS server-side tile pixel ratio**: Choose **High (192 DPI)** for better quality
-
-   ![QGIS "Create a New WMS/WMTS Connection" dialog with the name, the WMTS URL, and the tile pixel ratio set to High (192 DPI)](../images/connection_details.png)
-
 5. Click **OK** to save the connection
 6. Expand your new WMTS connection, right-click the layer, and select **Add Layer to Project**
-
-   ![QGIS Browser panel: right-clicking the layer under the new WMTS connection and choosing Add Layer to Project](../images/add_layer.png)
-
 7. (Optional) Improve rendering quality:
    - Right-click the layer in the Layers panel and select **Properties**
-
-   ![QGIS Layers panel: right-clicking the layer, with Properties at the bottom of the menu](../images/properties.png)
    - Go to **Symbology** tab
    - Set **Resampling** to **Bilinear** for both "Zoomed in" and "Zoomed out"
    - Click **OK**
-
-   ![QGIS Layer Properties, Symbology tab, with Resampling set to Bilinear for zoomed in and zoomed out](../images/layer_properties.png)
-
 8. You now have a WMTS basemap from TileserverGL!
-
-   ![QGIS map window showing the RBT basemap around Riga](../images/basemap.png)
 
 ### From ArcGIS Pro
 
 1. Open the TileserverGL interface:
    - Local: `http://localhost:8082/tileservergl/`
+   - Hosted example: `https://tileserver.releasablebasemaptiles.io/`
    - Production: Replace with your deployment URL
-2. Find the style you want and right-click the **WMTS** button, then select **Copy Link Address**
+2. Find the style you want and right-click the **WMTS** link in its **services** row, then select **Copy Link Address**
 
-   ![WMTS URL](../images/wmts_url.png)
+   ![TileserverGL page showing the RBT-TOPO style, with GL Style, TileJSON, WMTS and XYZ links in its services row](../images/wmts_url.png)
 
 3. Click the **Connections** dropdown in the ArcGIS Pro ribbon, select **Server**, then click **New WMTS Server**
 
-   ![WMTS SERVER](../images/new_wmts_server.png)
+   ![ArcGIS Pro ribbon: the Connections dropdown, with Server and then New WMTS Server selected](../images/new_wmts_server.png)
 
 4. In the **Add WMTS Server Connection** dialog:
    - Paste the URL from Step 2 into **Server URL**
    - Click **OK**
-
-   ![WMTS SERVER CONNECTION](../images/wmts_server_connection.png)
-
 5. In the **Catalog** pane:
    - Expand **Servers**
    - Right-click your new WMTS layer
    - Select **Add To New Map** or **Add To Current Map**
-
-   ![ADD TO MAP](../images/add_to_map.png)
-
 6. You now have a WMTS basemap from TileserverGL!
-
-   ![ArcGIS Pro map window showing the RBT basemap around Riga](../images/arcgis_basemap.png)
 
 ## Advanced TileserverGL Endpoints
 

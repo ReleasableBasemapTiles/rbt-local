@@ -162,6 +162,7 @@ Each of these is explained in a comment where it lives. Keep those comments. Tho
 - The docs and comments write a dash as ` -- `, not an em dash.
 - Link with ordinary relative paths (`docs/x.md` from README, `../README.md#anchor` from `docs/`); `prepare_pages.py` rewrites them for the site and fails the build on a link to a path that isn't in the repo **(checked)**. Anchors are GitHub-style slugs, and `pages_hooks.py` makes the site generate the same ones.
 - Keep the Mermaid diagrams in README and `docs/architecture.md` matching the Compose files.
+- The site is public, so a screenshot shows only `localhost` or the hosted example (`tileserver.releasablebasemaptiles.io`, `mapproxy.releasablebasemaptiles.io`) and only current style IDs -- never an internal host name. Look at every image before committing it.
 - Comments in configs and scripts explain *why*: the constraint, or the failure they prevent, often at length. Match that when you edit, and don't strip the existing rationale.
 
 ## Git and pull requests
