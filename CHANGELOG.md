@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump mkdocs-material from 9.8.1 to 9.8.2
 - Explain tileMargin and its cost
 - Check rendered tiles keep their size with a margin
+- Remove GIS client screenshots that showed an internal host name
 
 ### Fixed
 
