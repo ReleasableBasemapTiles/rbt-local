@@ -31,6 +31,20 @@ theme:
 hooks:
   - scripts/pages_hooks.py
 
+# Setting plugins replaces MkDocs' default, so search stays explicit. A page
+# that moves keeps its old address: redirects sends it on. Add an entry
+# whenever a page under docs/ is moved or renamed.
+plugins:
+  - search
+  - redirects:
+      redirect_maps:
+        install-macos.md: install/macos.md
+        install-linux.md: install/linux.md
+        install-windows.md: install/windows.md
+        advanced-deployment.md: advanced/without-nginx.md
+        deployment-4087.md: advanced/epsg-4087.md
+        deployment-pmtiles-s3.md: advanced/pmtiles-s3.md
+
 # Setting markdown_extensions replaces MkDocs defaults, so tables stays
 # explicit. pymdownx.superfences covers fenced code blocks and Mermaid.
 markdown_extensions:
@@ -56,15 +70,15 @@ nav:
   - Home: index.md
   - Architecture: architecture.md
   - Install:
-      - macOS: install-macos.md
-      - Linux: install-linux.md
-      - Windows: install-windows.md
+      - macOS: install/macos.md
+      - Linux: install/linux.md
+      - Windows: install/windows.md
   - Verify: verify.md
   - Operations: operations.md
   - GIS clients: gis-clients.md
   - Advanced:
-      - Without nginx: advanced-deployment.md
-      - EPSG:4087: deployment-4087.md
-      - Map data from S3 (PMTiles): deployment-pmtiles-s3.md
+      - Without nginx: advanced/without-nginx.md
+      - EPSG:4087: advanced/epsg-4087.md
+      - Map data from S3 (PMTiles): advanced/pmtiles-s3.md
   - Troubleshooting: troubleshooting.md
   - Release notes: release-notes.md

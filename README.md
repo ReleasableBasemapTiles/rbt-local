@@ -9,9 +9,9 @@ This guide walks through deploying RBT with **Docker Compose** on a single host 
 | You want to... | Do this | Guide |
 | --- | --- | --- |
 | Run RBT on one machine, the quick way | Run `./deploy.sh` (macOS/Linux) or `.\deploy.ps1` (Windows) -- it downloads the [map data](#get-the-map-data) for you | [Quickstart](#quickstart) |
-| Run each setup step yourself | Follow the manual guide for your OS | [macOS](docs/install-macos.md), [Linux](docs/install-linux.md), [Windows 11](docs/install-windows.md) |
-| Put an AWS ALB or CloudFront in front, instead of the local nginx | Add `--no-nginx` (or `-NoNginx`) | [Deploying Without nginx](docs/advanced-deployment.md) |
-| Get sharper EPSG:4326 maps | Add `--4087` (or `-Use4087`) | [The EPSG:4087 Deployment](docs/deployment-4087.md) |
+| Run each setup step yourself | Follow the manual guide for your OS | [macOS](docs/install/macos.md), [Linux](docs/install/linux.md), [Windows 11](docs/install/windows.md) |
+| Put an AWS ALB or CloudFront in front, instead of the local nginx | Add `--no-nginx` (or `-NoNginx`) | [Deploying Without nginx](docs/advanced/without-nginx.md) |
+| Get sharper EPSG:4326 maps | Add `--4087` (or `-Use4087`) | [The EPSG:4087 Deployment](docs/advanced/epsg-4087.md) |
 | Run on Kubernetes or OpenShift | Use the Helm charts in the separate [ReleasableBasemapTiles/charts](https://github.com/ReleasableBasemapTiles/charts) repository -- this one covers Docker deployments only | [ReleasableBasemapTiles/charts](https://github.com/ReleasableBasemapTiles/charts) |
 | Check a running deployment, or connect QGIS/ArcGIS | Start from the [endpoints](#endpoints) below | [Verifying](docs/verify.md), [GIS clients](docs/gis-clients.md) |
 | Update an existing install, switch deployments, uninstall, or gather details for a support request | Follow the operations guide | [Operating RBT](docs/operations.md) |
@@ -30,8 +30,8 @@ This guide walks through deploying RBT with **Docker Compose** on a single host 
 **Before you start**, check that:
 
 - **You have the disk space.** The map data is hundreds of GB, so the first run takes a while. [Get the Map Data](#get-the-map-data) shows the command that lists the current file sizes (it needs the AWS CLI, which the deploy script installs, so on a fresh machine run it after the first `--init` step).
-- **The ports are free.** RBT publishes ports 8080, 8081 and 8082 (plus 8083 for the [EPSG:4087 deployment](docs/deployment-4087.md)). If something already uses one, set a different port in `.env` (step 2) rather than stopping that program.
-- **Your machine is big enough.** 16GB of RAM and 8 cores are recommended. On Windows and macOS, Docker Desktop caps its own memory below the machine's total, so see [Installing on Windows 11](docs/install-windows.md) and [Installing on macOS](docs/install-macos.md) for raising it.
+- **The ports are free.** RBT publishes ports 8080, 8081 and 8082 (plus 8083 for the [EPSG:4087 deployment](docs/advanced/epsg-4087.md)). If something already uses one, set a different port in `.env` (step 2) rather than stopping that program.
+- **Your machine is big enough.** 16GB of RAM and 8 cores are recommended. On Windows and macOS, Docker Desktop caps its own memory below the machine's total, so see [Installing on Windows 11](docs/install/windows.md) and [Installing on macOS](docs/install/macos.md) for raising it.
 
 Step 3 below has the deploy script check the ports, the disk space and Docker's memory for you.
 
@@ -68,13 +68,13 @@ Step 3 below has the deploy script check the ports, the disk space and Docker's 
    powershell -ExecutionPolicy Bypass -File .\deploy.ps1
    ```
 
-   **Windows 11 with WSL2**: use `./deploy.sh` inside your WSL2 distribution, as on Linux. Read [Option B in Installing on Windows 11](docs/install-windows.md#option-b-wsl2) first: clone into your Linux home directory (`~`), not under `/mnt/c`, and raise WSL2's memory limit.
+   **Windows 11 with WSL2**: use `./deploy.sh` inside your WSL2 distribution, as on Linux. Read [Option B in Installing on Windows 11](docs/install/windows.md#option-b-wsl2) first: clone into your Linux home directory (`~`), not under `/mnt/c`, and raise WSL2's memory limit.
 
 5. **Open the style previews** at `http://localhost:8082/tileservergl/` in a browser. If you see the six RBT styles, RBT is working. [Verifying Your Installation](docs/verify.md) has the full checklist, and the script's last lines print the commands for viewing logs and stopping RBT.
 
 Both scripts are safe to re-run: package installs are skipped when already present, `TERRAIN.mbtiles` only downloads once, and `RBT.mbtiles` re-downloads automatically whenever the S3 object is newer than your local copy. Run either with `--help` / `-Help` to see every available flag -- for example `--init`/`-Init` to just install prerequisites, `--refresh`/`-Refresh` after changing MBTiles or styles, `--check`/`-Check` to see what is wrong without changing anything, or the deployment options below. Each run starts by printing which steps it will perform. `--4087`, `--no-nginx` and `--force` (`-Use4087`, `-NoNginx`, `-Force`) only choose the deployment: on their own they still run every step, so pair them with a step, such as `./deploy.sh --4087 --deploy`.
 
-Prefer to see, or run, each step by hand instead of via the script? See [Installing on macOS](docs/install-macos.md), [Installing on Linux](docs/install-linux.md), or [Installing on Windows 11](docs/install-windows.md).
+Prefer to see, or run, each step by hand instead of via the script? See [Installing on macOS](docs/install/macos.md), [Installing on Linux](docs/install/linux.md), or [Installing on Windows 11](docs/install/windows.md).
 
 ## Get the Map Data
 
@@ -87,7 +87,7 @@ RBT serves two map files -- `RBT.mbtiles` (the vector map) and `TERRAIN.mbtiles`
 | Deployment | Downloaded from the mirror | Into |
 | --- | --- | --- |
 | Every deployment | `s3://mbtiles/3857/RBT.mbtiles`, `s3://mbtiles/3857/TERRAIN.mbtiles` | `tileserver/data/3857/` |
-| [EPSG:4087](docs/deployment-4087.md) (`--4087` / `-Use4087`) | `s3://mbtiles/4087/RBT.mbtiles`, `s3://mbtiles/4087/TERRAIN.mbtiles` | `tileserver/data/4087/` |
+| [EPSG:4087](docs/advanced/epsg-4087.md) (`--4087` / `-Use4087`) | `s3://mbtiles/4087/RBT.mbtiles`, `s3://mbtiles/4087/TERRAIN.mbtiles` | `tileserver/data/4087/` |
 
 The files are large, so the first run takes a while. To check their current sizes (and your free disk space) beforehand, run this once the AWS CLI is installed (`./deploy.sh --init` or `.\deploy.ps1 -Init` installs it):
 
@@ -122,7 +122,7 @@ This is optional -- most deployments should use the public mirror. To download f
 
 ### Serving it from S3 as PMTiles instead
 
-On an AWS host, TileserverGL can read the map data straight from an S3 bucket as PMTiles -- `RBT.pmtiles` and `TERRAIN.pmtiles` -- instead of local MBTiles, so nothing is downloaded and no disk is needed for it. Set `PMTILES_3857_URL` (and `PMTILES_4087_URL` for `--4087`) in `.env` to the bucket and prefix holding them, and deploy as usual. [Serving the Map Data from S3](docs/deployment-pmtiles-s3.md) covers the credentials the containers need, how to verify it, and the costs.
+On an AWS host, TileserverGL can read the map data straight from an S3 bucket as PMTiles -- `RBT.pmtiles` and `TERRAIN.pmtiles` -- instead of local MBTiles, so nothing is downloaded and no disk is needed for it. Set `PMTILES_3857_URL` (and `PMTILES_4087_URL` for `--4087`) in `.env` to the bucket and prefix holding them, and deploy as usual. [Serving the Map Data from S3](docs/advanced/pmtiles-s3.md) covers the credentials the containers need, how to verify it, and the costs.
 
 ## Deployment Options
 
@@ -131,8 +131,8 @@ This repository's three Compose files combine into four deployments on a single 
 | Deployment | Deploy it with | Compose files | nginx and its tile cache | EPSG:4326 reprojected from |
 | --- | --- | --- | --- | --- |
 | 1. Default | `./deploy.sh`, `.\deploy.ps1`, or `docker compose up -d` | `docker-compose.yaml` + `docker-compose.override.yaml` | Yes | EPSG:3857 |
-| 2. [Without nginx](docs/advanced-deployment.md) (AWS ALB / CloudFront) | `--no-nginx` / `-NoNginx` | `docker-compose.yaml` | No | EPSG:3857 |
-| 3. [EPSG:4087](docs/deployment-4087.md) dual-TileserverGL | `--4087` / `-Use4087` | `docker-compose.yaml` + `docker-compose.4087.yaml` + `docker-compose.override.yaml` | Yes | EPSG:4087 |
+| 2. [Without nginx](docs/advanced/without-nginx.md) (AWS ALB / CloudFront) | `--no-nginx` / `-NoNginx` | `docker-compose.yaml` | No | EPSG:3857 |
+| 3. [EPSG:4087](docs/advanced/epsg-4087.md) dual-TileserverGL | `--4087` / `-Use4087` | `docker-compose.yaml` + `docker-compose.4087.yaml` + `docker-compose.override.yaml` | Yes | EPSG:4087 |
 | 4. EPSG:4087 without nginx | `--4087 --no-nginx` / `-Use4087 -NoNginx` | `docker-compose.yaml` + `docker-compose.4087.yaml` | No | EPSG:4087 |
 
 The default deployment looks like this -- [Architecture](docs/architecture.md#deployment-variants) has a diagram of each:
@@ -204,13 +204,13 @@ Something not working? See [Troubleshooting](docs/troubleshooting.md) for common
 ## Further Reading
 
 - [Architecture](docs/architecture.md) -- what RBT is, why it uses vector tiles, the technical design, a diagram of each deployment, and how tile caching works
-- [Installing on macOS](docs/install-macos.md), [Installing on Linux](docs/install-linux.md), [Installing on Windows 11](docs/install-windows.md) -- manual, step-by-step setup per OS
+- [Installing on macOS](docs/install/macos.md), [Installing on Linux](docs/install/linux.md), [Installing on Windows 11](docs/install/windows.md) -- manual, step-by-step setup per OS
 - [Verifying Your Installation](docs/verify.md)
 - [Operating RBT](docs/operations.md) -- updating, switching deployments, uninstalling, and collecting diagnostics for support
 - [Connecting GIS Clients to RBT](docs/gis-clients.md)
-- [Advanced: Deploying Without nginx](docs/advanced-deployment.md) -- for AWS ALB/CloudFront deployments
-- [Advanced: The EPSG:4087 Dual-TileserverGL Deployment](docs/deployment-4087.md) -- a second TileserverGL container serving EPSG:4087 MBTiles for sharper EPSG:4326 output
-- [Advanced: Serving the Map Data from S3 (PMTiles)](docs/deployment-pmtiles-s3.md) -- TileserverGL reads PMTiles from an S3 bucket instead of local MBTiles
+- [Advanced: Deploying Without nginx](docs/advanced/without-nginx.md) -- for AWS ALB/CloudFront deployments
+- [Advanced: The EPSG:4087 Dual-TileserverGL Deployment](docs/advanced/epsg-4087.md) -- a second TileserverGL container serving EPSG:4087 MBTiles for sharper EPSG:4326 output
+- [Advanced: Serving the Map Data from S3 (PMTiles)](docs/advanced/pmtiles-s3.md) -- TileserverGL reads PMTiles from an S3 bucket instead of local MBTiles
 - [Troubleshooting](docs/troubleshooting.md)
 - [Release notes](CHANGELOG.md) -- what changed in each release
 - [CONTRIBUTING.md](CONTRIBUTING.md) -- commit conventions and the checks CI runs on every pull request

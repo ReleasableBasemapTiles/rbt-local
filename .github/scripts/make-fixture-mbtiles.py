@@ -16,7 +16,7 @@ two places the Compose files mount:
 With --pmtiles it writes the same two tiles as RBT.pmtiles and
 TERRAIN.pmtiles instead (PMTiles v3, also with the standard library), for the
 smoke test's PMTiles leg, which points PMTILES_3857_URL and PMTILES_4087_URL
-at the containers' /data (see docs/deployment-pmtiles-s3.md). It writes no
+at the containers' /data (see docs/advanced/pmtiles-s3.md). It writes no
 MBTiles then, so a stack that fell back to MBTiles would have none to serve.
 
 It never overwrites a file it didn't write: an existing file that isn't one

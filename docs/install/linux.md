@@ -1,6 +1,6 @@
 # Installing on Linux
 
-The automated [`deploy.sh --init`](../deploy.sh) step (see the [Quickstart](../README.md#quickstart) in the main README) installs everything below for you -- apt on Ubuntu/Debian, dnf on Fedora/RHEL, whichever your distribution's `/etc/os-release` identifies. This page is the manual, step-by-step equivalent.
+The automated [`deploy.sh --init`](../../deploy.sh) step (see the [Quickstart](../../README.md#quickstart) in the main README) installs everything below for you -- apt on Ubuntu/Debian, dnf on Fedora/RHEL, whichever your distribution's `/etc/os-release` identifies. This page is the manual, step-by-step equivalent.
 
 Run the block below that matches your distribution family to install the required software, then run the shared steps that follow on any distribution.
 
@@ -88,7 +88,7 @@ sudo systemctl enable --now docker;
 
 ## Shared steps (all distributions)
 
-Between cloning and starting the stack, download the map data with the deploy script's download step. It needs only the AWS CLI installed above, run as your normal user -- the data comes from a public mirror, so there are no credentials to set up (see [Get the Map Data](../README.md#get-the-map-data) in the main README).
+Between cloning and starting the stack, download the map data with the deploy script's download step. It needs only the AWS CLI installed above, run as your normal user -- the data comes from a public mirror, so there are no credentials to set up (see [Get the Map Data](../../README.md#get-the-map-data) in the main README).
 
 ```bash
 # Clone the RBT project

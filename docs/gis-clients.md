@@ -2,7 +2,7 @@
 
 RBT provides multiple ways for GIS clients (like QGIS, ArcGIS, or Global Mapper) to connect and access map data. With the unified nginx routing, all services are accessible through a single port, `8082`.
 
-Running without nginx (see [Advanced: Deploying Without nginx](advanced-deployment.md))? Each service is reached directly instead, with no `/mapproxy` or `/tileservergl` prefix -- see [Direct Access](#3-direct-access-optional) below.
+Running without nginx (see [Advanced: Deploying Without nginx](advanced/without-nginx.md))? Each service is reached directly instead, with no `/mapproxy` or `/tileservergl` prefix -- see [Direct Access](#3-direct-access-optional) below.
 
 ## Available Service Endpoints
 
@@ -30,7 +30,7 @@ MapProxy and TileserverGL each also publish their own port directly, bypassing n
 - **TileserverGL**: `http://localhost:8080` (port 8080)
 - **MapProxy**: `http://localhost:8081/wms` or `http://localhost:8081/wmts/1.0.0/WMTSCapabilities.xml` (port 8081)
 
-This is also what powers the nginx-free deployment described in [Advanced: Deploying Without nginx](advanced-deployment.md).
+This is also what powers the nginx-free deployment described in [Advanced: Deploying Without nginx](advanced/without-nginx.md).
 
 ### 4. Hosted Example
 

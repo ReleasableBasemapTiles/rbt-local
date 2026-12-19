@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
 # Bootstrap a macOS or Linux (Ubuntu/Debian or Fedora/RHEL) host and deploy
-# the RBT Docker Compose stack. See docs/install-macos.md or
-# docs/install-linux.md for the manual equivalent of each step, or run with
+# the RBT Docker Compose stack. See docs/install/macos.md or
+# docs/install/linux.md for the manual equivalent of each step, or run with
 # --help.
 #
 #   ./deploy.sh
@@ -190,7 +190,7 @@ them with a step, such as --deploy or --check.
               (tileservergl4087) serving EPSG:4087 MBTiles, and points
               mapproxy at mapproxy.4087.yaml so its EPSG:4326 caches
               reproject from EPSG:4087 instead of EPSG:3857 (see
-              docs/deployment-4087.md).
+              docs/advanced/epsg-4087.md).
               Combines with --no-nginx and --force. With --download (or no
               step flags), also downloads the EPSG:4087 RBT.mbtiles/
               TERRAIN.mbtiles into tileserver/data/4087/.
@@ -237,7 +237,7 @@ same key in .env):
   S3_BUCKET_TERRAIN_4087  Same as S3_BUCKET_TERRAIN, but for the EPSG:4087
                            TERRAIN.mbtiles (only used with --4087).
 
-Serving the map data as PMTiles instead (see docs/deployment-pmtiles-s3.md):
+Serving the map data as PMTiles instead (see docs/advanced/pmtiles-s3.md):
 set these in .env, not just in your shell, because Compose passes them to
 the tileserver containers, which then read RBT.pmtiles and TERRAIN.pmtiles
 from there with the AWS SDK's default credentials (on EC2, the instance's
@@ -381,7 +381,7 @@ install_base_packages() {
       apt_get install -y ca-certificates curl gnupg unzip git
       ;;
     *)
-      die "Don't know how to install prerequisites on this OS. See docs/install-macos.md, docs/install-linux.md, or docs/install-windows.md for manual install instructions, or install aws, docker (with the Compose plugin), and git yourself and re-run with --download --perm --deploy."
+      die "Don't know how to install prerequisites on this OS. See docs/install/macos.md, docs/install/linux.md, or docs/install/windows.md for manual install instructions, or install aws, docker (with the Compose plugin), and git yourself and re-run with --download --perm --deploy."
       ;;
   esac
 }
@@ -450,7 +450,7 @@ enable_docker_service() {
   if [[ -d /run/systemd/system ]]; then
     as_root systemctl enable --now docker
   elif is_wsl; then
-    warn "This WSL2 distribution isn't running systemd, so Docker can't start by itself. Starting it with 'service docker start'; run that again in each new WSL2 session, or turn systemd on (docs/install-windows.md, Option B) so it starts automatically."
+    warn "This WSL2 distribution isn't running systemd, so Docker can't start by itself. Starting it with 'service docker start'; run that again in each new WSL2 session, or turn systemd on (docs/install/windows.md, Option B) so it starts automatically."
     as_root service docker start
   else
     die "systemd isn't running on this host, so the Docker service can't be enabled automatically. Start the Docker daemon yourself, then re-run ./deploy.sh."
@@ -680,7 +680,7 @@ s3_aws() {
 # PMTILES_3857_URL and PMTILES_4087_URL (environment or .env) make that
 # projection's tileserver container read RBT.pmtiles and TERRAIN.pmtiles from
 # the URL instead of the MBTiles in tileserver/data/<epsg>/ (see
-# tileserver/config/start-tileserver.sh and docs/deployment-pmtiles-s3.md).
+# tileserver/config/start-tileserver.sh and docs/advanced/pmtiles-s3.md).
 # Compose hands the variable to the container; these let the steps here skip
 # what that projection no longer needs: its MBTiles, and their download.
 
@@ -959,7 +959,7 @@ download_mbtiles() {
   fi
 
   command -v aws >/dev/null 2>&1 ||
-    die "The AWS CLI (aws) isn't installed. Run ./deploy.sh --init to install it, or install it yourself (docs/install-macos.md, docs/install-linux.md), then re-run."
+    die "The AWS CLI (aws) isn't installed. Run ./deploy.sh --init to install it, or install it yourself (docs/install/macos.md, docs/install/linux.md), then re-run."
 
   if [[ "$fetch_3857" -eq 1 ]]; then
     mkdir -p "$DATA_DIR_3857"
@@ -983,7 +983,7 @@ download_mbtiles() {
 }
 
 # ---------------------------------------------------------------------------
-# Permissions (see docs/install-linux.md -- mapproxy's image runs as uid/gid 1000)
+# Permissions (see docs/install/linux.md -- mapproxy's image runs as uid/gid 1000)
 # ---------------------------------------------------------------------------
 
 fix_permissions() {
@@ -1084,7 +1084,7 @@ warn_if_docker_memory_low() {
   mem="$(as_root docker info --format '{{.MemTotal}}' 2>/dev/null)" || return 0
   [[ "$mem" =~ ^[0-9]+$ ]] || return 0
   if (( mem < MIN_DOCKER_MEMORY_BYTES )); then
-    warn "Docker has only $(format_bytes "$mem") of memory for its containers; RBT is built for 16 GB. Raise it in Docker Desktop (Settings > Resources) or, under WSL2, in %UserProfile%\\.wslconfig (docs/install-windows.md). Containers that are killed for lack of memory show up as restarting -- see docs/troubleshooting.md."
+    warn "Docker has only $(format_bytes "$mem") of memory for its containers; RBT is built for 16 GB. Raise it in Docker Desktop (Settings > Resources) or, under WSL2, in %UserProfile%\\.wslconfig (docs/install/windows.md). Containers that are killed for lack of memory show up as restarting -- see docs/troubleshooting.md."
   fi
 }
 
@@ -1120,7 +1120,7 @@ require_mbtiles() {
     fi
     if uses_pmtiles "$epsg"; then
       problem="$(pmtiles_url_problem "$epsg")"
-      [[ -z "$problem" ]] || die "$problem (see docs/deployment-pmtiles-s3.md)."
+      [[ -z "$problem" ]] || die "$problem (see docs/advanced/pmtiles-s3.md)."
     elif [[ "$epsg" == 3857 ]]; then
       files+=("$RBT_FILE_3857" "$TERRAIN_FILE_3857")
     else
@@ -1402,7 +1402,7 @@ check_tools() {
       check_fail "Docker Compose $version is too old: this stack needs $MIN_COMPOSE_VERSION or newer -- see \"Docker or Docker Compose Is Too Old\" in docs/troubleshooting.md"
     fi
   else
-    check_fail "docker isn't installed -- ./deploy.sh --init installs it (or see docs/install-macos.md, docs/install-linux.md)"
+    check_fail "docker isn't installed -- ./deploy.sh --init installs it (or see docs/install/macos.md, docs/install/linux.md)"
   fi
 
   if command -v aws >/dev/null 2>&1; then
@@ -1444,7 +1444,7 @@ check_engine() {
   if ! [[ "$memory" =~ ^[0-9]+$ ]]; then
     check_warn "Couldn't read how much memory Docker has"
   elif (( memory < MIN_DOCKER_MEMORY_BYTES )); then
-    check_warn "Docker has only $(format_bytes "$memory") of memory; RBT is built for 16 GB -- raise it in Docker Desktop (Settings > Resources) or, under WSL2, in %UserProfile%\\.wslconfig (docs/install-windows.md)"
+    check_warn "Docker has only $(format_bytes "$memory") of memory; RBT is built for 16 GB -- raise it in Docker Desktop (Settings > Resources) or, under WSL2, in %UserProfile%\\.wslconfig (docs/install/windows.md)"
   else
     check_pass "Docker has $(format_bytes "$memory") of memory (RBT is built for 16 GB)"
   fi
@@ -1549,7 +1549,7 @@ check_pmtiles() {
   local var="PMTILES_$1_URL"
   problem="$(pmtiles_url_problem "$epsg")"
   if [[ -n "$problem" ]]; then
-    check_fail "$problem (see docs/deployment-pmtiles-s3.md)"
+    check_fail "$problem (see docs/advanced/pmtiles-s3.md)"
     return 0
   fi
   url="$(pmtiles_url "$epsg")"
@@ -1568,7 +1568,7 @@ check_pmtiles() {
       read -r _ size <<<"$info"
       check_pass "$url/$name.pmtiles ($(format_bytes "$size")), served from S3 ($var)"
     else
-      check_warn "$url/$name.pmtiles couldn't be read with this machine's AWS credentials (missing, no s3:GetObject, or offline?) -- the tileserver container reads it with its own; see docs/deployment-pmtiles-s3.md"
+      check_warn "$url/$name.pmtiles couldn't be read with this machine's AWS credentials (missing, no s3:GetObject, or offline?) -- the tileserver container reads it with its own; see docs/advanced/pmtiles-s3.md"
     fi
   done
 }
@@ -1891,7 +1891,7 @@ else
 fi
 
 if is_wsl && [[ "$SCRIPT_DIR" == /mnt/* ]]; then
-  warn "This copy of rbt-local is on a Windows drive ($SCRIPT_DIR). Bind mounts there are very slow, and the chown/chmod that --perm runs is silently ignored. Clone the repository into your Linux home directory instead (docs/install-windows.md, Option B)."
+  warn "This copy of rbt-local is on a Windows drive ($SCRIPT_DIR). Bind mounts there are very slow, and the chown/chmod that --perm runs is silently ignored. Clone the repository into your Linux home directory instead (docs/install/windows.md, Option B)."
 fi
 
 if [[ "$OS_FAMILY" == "unknown" ]]; then

@@ -10,7 +10,7 @@
 #   that URL instead of <name>.mbtiles -- an s3://bucket/prefix (read with the
 #   AWS SDK's default credential chain, such as the EC2 instance's role), an
 #   http(s):// URL, or an absolute path in the container (the smoke test's
-#   /data fixtures). See docs/deployment-pmtiles-s3.md.
+#   /data fixtures). See docs/advanced/pmtiles-s3.md.
 #
 # The two containers share one config.json but need different URLs, and
 # TileserverGL substitutes no variables in its config, so this writes a copy

@@ -1,10 +1,10 @@
 # Advanced: Serving the Map Data from S3 (PMTiles)
 
-By default each TileserverGL container reads its map data -- `RBT.mbtiles` and `TERRAIN.mbtiles` -- from a folder on the host (`tileserver/data/3857/`, plus `tileserver/data/4087/` in the [EPSG:4087 deployment](deployment-4087.md)). That costs hundreds of GB of disk and a long download (see [Get the Map Data](../README.md#get-the-map-data)).
+By default each TileserverGL container reads its map data -- `RBT.mbtiles` and `TERRAIN.mbtiles` -- from a folder on the host (`tileserver/data/3857/`, plus `tileserver/data/4087/` in the [EPSG:4087 deployment](epsg-4087.md)). That costs hundreds of GB of disk and a long download (see [Get the Map Data](../../README.md#get-the-map-data)).
 
 If the same data is in an Amazon S3 bucket as **PMTiles**, TileserverGL can read it from there instead. PMTiles is a single-file tile archive, like MBTiles, but laid out so that a server can fetch one tile at a time with an HTTP range request (a request for just part of a file), so nothing has to be downloaded in advance. TileserverGL 5.7.0, the version this stack pins, reads PMTiles from S3 itself.
 
-Nothing else changes: the same styles, the same 18 MapProxy layers, the same ports, and nginx caches the rendered images as before. It is a setting, not a separate deployment, and it works with all four [deployments](../README.md#deployment-options).
+Nothing else changes: the same styles, the same 18 MapProxy layers, the same ports, and nginx caches the rendered images as before. It is a setting, not a separate deployment, and it works with all four [deployments](../../README.md#deployment-options).
 
 ## When to use it
 
@@ -69,7 +69,7 @@ Outside EC2 (on a workstation, say), the containers have no credentials to find:
 
 ## Setting it up
 
-Add these lines to `.env` in the repository folder (copy [.env.example](../.env.example) to `.env` first if you don't have one), with your bucket and prefixes:
+Add these lines to `.env` in the repository folder (copy [.env.example](../../.env.example) to `.env` first if you don't have one), with your bucket and prefixes:
 
 ```bash
 PMTILES_3857_URL=s3://my-bucket/pmtiles/3857
@@ -97,7 +97,7 @@ Running Compose yourself works too, with the same `-f` flags as always: Compose 
 
 ### How it works
 
-Both TileserverGL containers share one [`config.json`](../tileserver/config/config.json), whose `RBT` and `TERRAIN` entries name the MBTiles files. Each container starts through [`tileserver/config/start-tileserver.sh`](../tileserver/config/start-tileserver.sh), which receives that container's URL as `PMTILES_URL`:
+Both TileserverGL containers share one [`config.json`](../../tileserver/config/config.json), whose `RBT` and `TERRAIN` entries name the MBTiles files. Each container starts through [`tileserver/config/start-tileserver.sh`](../../tileserver/config/start-tileserver.sh), which receives that container's URL as `PMTILES_URL`:
 
 - **Empty** (the default): it starts TileserverGL with `config.json`, exactly as the image would on its own.
 - **Set**: it writes a copy of `config.json` to `/tmp/config.json` inside the container, with each entry pointing at `<PMTILES_URL>/RBT.pmtiles` and `<PMTILES_URL>/TERRAIN.pmtiles` instead, and starts TileserverGL with that copy.
@@ -143,9 +143,9 @@ curl -fsS http://localhost:8080/data/RBT.json
 curl -fsS -o /dev/null -w '%{http_code}\n' http://localhost:8080/styles/RBT-TOPO/512/0/0/0.png
 ```
 
-Expect a JSON document describing the vector tiles, then `200`. [Verifying Your Installation](verify.md) has the rest of the checks, including nginx's `MISS` then `HIT`.
+Expect a JSON document describing the vector tiles, then `200`. [Verifying Your Installation](../verify.md) has the rest of the checks, including nginx's `MISS` then `HIT`.
 
-If a container keeps restarting instead, see [TileserverGL Restarts When Reading PMTiles from S3](troubleshooting.md#tileservergl-restarts-when-reading-pmtiles-from-s3).
+If a container keeps restarting instead, see [TileserverGL Restarts When Reading PMTiles from S3](../troubleshooting.md#tileservergl-restarts-when-reading-pmtiles-from-s3).
 
 ## Updating the data
 
@@ -169,9 +169,9 @@ Comment out the `PMTILES_*_URL` lines in `.env`, then download the MBTiles (if t
 
 No new AWS resources are created. What changes is how the map data is read:
 
-- **S3 requests**: TileserverGL fetches each tile it needs with one ranged `GET`, plus an occasional one for part of the file's index. A rendered 512px map image is drawn with a 128px margin on every side (so labels aren't cut at tile edges -- see [Labels Are Cut Off at Tile Edges](troubleshooting.md#labels-are-cut-off-at-tile-edges)), so it draws on up to 9 vector tiles and up to 16 terrain tiles. Each renderer keeps the tiles it has read in memory, and neighbouring images share most of them, so the number of `GET`s for each image nginx hasn't cached is usually far below that. At the S3 Standard price in us-east-1 (USD 0.0004 per 1,000 `GET`s), a million uncached images comes to roughly USD 2 to 10.
+- **S3 requests**: TileserverGL fetches each tile it needs with one ranged `GET`, plus an occasional one for part of the file's index. A rendered 512px map image is drawn with a 128px margin on every side (so labels aren't cut at tile edges -- see [Labels Are Cut Off at Tile Edges](../troubleshooting.md#labels-are-cut-off-at-tile-edges)), so it draws on up to 9 vector tiles and up to 16 terrain tiles. Each renderer keeps the tiles it has read in memory, and neighbouring images share most of them, so the number of `GET`s for each image nginx hasn't cached is usually far below that. At the S3 Standard price in us-east-1 (USD 0.0004 per 1,000 `GET`s), a million uncached images comes to roughly USD 2 to 10.
 - **Data transfer**: free between S3 and EC2 in the same region. Through a NAT gateway, every GB is also charged at the gateway's processing rate, hence the gateway endpoint in [What you need](#what-you-need).
-- **Caching matters more**: nginx's tile cache (deployments 1 and 3) means each image is fetched from S3 only once per 30 days. Without nginx (deployments 2 and 4), every request reaches S3, so put a CDN or caching proxy in front, as [Deploying Without nginx](advanced-deployment.md) suggests.
+- **Caching matters more**: nginx's tile cache (deployments 1 and 3) means each image is fetched from S3 only once per 30 days. Without nginx (deployments 2 and 4), every request reaches S3, so put a CDN or caching proxy in front, as [Deploying Without nginx](without-nginx.md) suggests.
 - **Disk you can reclaim**: once S3 serving is proven, the MBTiles for that projection can be deleted from `tileserver/data/` (keep them until then, so you can switch back).
 
 Check the actual request counts in S3's CloudWatch request metrics or your bill after a day or two of normal use.

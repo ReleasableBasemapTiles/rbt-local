@@ -162,7 +162,7 @@ def pmtiles_settings(problems: list[str]) -> None:
     if not (ROOT / START_SCRIPT).is_file():
         problems.append(f"{START_SCRIPT} is missing")
 
-    for rel in (".env.example", "deploy.sh", "deploy.ps1", "docs/deployment-pmtiles-s3.md"):
+    for rel in (".env.example", "deploy.sh", "deploy.ps1", "docs/advanced/pmtiles-s3.md"):
         text = read(rel)
         for _, var in TILESERVERS.values():
             if var not in text:

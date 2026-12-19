@@ -13,7 +13,7 @@
 #
 # Three jobs, all with nginx: the default stack, the EPSG:4087 stack, and the
 # EPSG:4087 stack serving PMTiles fixtures through PMTILES_3857_URL and
-# PMTILES_4087_URL (see docs/deployment-pmtiles-s3.md), which covers both
+# PMTILES_4087_URL (see docs/advanced/pmtiles-s3.md), which covers both
 # tileserver containers. That leg can't reach S3, so it proves the PMTiles
 # path (start-tileserver.sh, the styles finding the data, rendering), not S3
 # credentials. Only changes that can affect a running stack start it.
