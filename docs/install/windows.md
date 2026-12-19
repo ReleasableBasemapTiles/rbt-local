@@ -3,13 +3,13 @@
 RBT supports two ways to run on Windows 11:
 
 - **[Option A: Native Windows 11](#option-a-native-windows-11-powershell--chocolatey)** -- installs everything directly on Windows via Chocolatey and Docker Desktop, with no WSL2 Linux distribution involved.
-- **[Option B: WSL2](#option-b-wsl2)** -- runs RBT inside a WSL2 Ubuntu distribution, the same way as the [Linux install instructions](install-linux.md).
+- **[Option B: WSL2](#option-b-wsl2)** -- runs RBT inside a WSL2 Ubuntu distribution, the same way as the [Linux install instructions](linux.md).
 
-Both are fully supported; pick whichever fits how you already work on this machine. Each option below also has a one-command automated equivalent -- see the [Quickstart](../README.md#quickstart) in the main README.
+Both are fully supported; pick whichever fits how you already work on this machine. Each option below also has a one-command automated equivalent -- see the [Quickstart](../../README.md#quickstart) in the main README.
 
 ## Option A: Native Windows 11 (PowerShell + Chocolatey)
 
-This path installs everything directly on Windows using the [Chocolatey](https://chocolatey.org/) package manager and Docker Desktop -- no WSL2 Linux distribution is installed or used. Docker Desktop still relies on the WSL2 *platform* under the hood for its own internal Linux VM (that's normal, and required, even in this "native" path) -- but you never install or interact with a Linux distribution yourself, and every command below runs in PowerShell. This is the manual equivalent of running [`deploy.ps1`](../deploy.ps1).
+This path installs everything directly on Windows using the [Chocolatey](https://chocolatey.org/) package manager and Docker Desktop -- no WSL2 Linux distribution is installed or used. Docker Desktop still relies on the WSL2 *platform* under the hood for its own internal Linux VM (that's normal, and required, even in this "native" path) -- but you never install or interact with a Linux distribution yourself, and every command below runs in PowerShell. This is the manual equivalent of running [`deploy.ps1`](../../deploy.ps1).
 
 ### Step 1: Install Chocolatey, prerequisites, and Docker Desktop
 
@@ -60,7 +60,7 @@ Clone to a path on your `C:` drive (e.g. `C:\Users\<you>\rbt-local`) rather than
 
 ### Step 4: Download the map data and start RBT
 
-Unlike Linux/WSL2, there's no `chown`/`chmod` step here -- Docker Desktop's Linux VM writes to bind-mounted Windows directories as whatever uid the container runs as, regardless of Windows ACLs, and the runtime directories (`mapproxy/data`, `mapproxy/locks` and the others) come with the clone as placeholder files. Download the map data first with the deploy script's download step, which doesn't need an elevated PowerShell. It needs only the AWS CLI from Step 1 -- the data comes from a public mirror, so there are no credentials to set up (see [Get the Map Data](../README.md#get-the-map-data) in the main README). This repo's config files do need LF line endings for uWSGI to start (`.gitattributes` handles this automatically for new clones -- see [A note on Git line endings](#a-note-on-git-line-endings) below).
+Unlike Linux/WSL2, there's no `chown`/`chmod` step here -- Docker Desktop's Linux VM writes to bind-mounted Windows directories as whatever uid the container runs as, regardless of Windows ACLs, and the runtime directories (`mapproxy/data`, `mapproxy/locks` and the others) come with the clone as placeholder files. Download the map data first with the deploy script's download step, which doesn't need an elevated PowerShell. It needs only the AWS CLI from Step 1 -- the data comes from a public mirror, so there are no credentials to set up (see [Get the Map Data](../../README.md#get-the-map-data) in the main README). This repo's config files do need LF line endings for uWSGI to start (`.gitattributes` handles this automatically for new clones -- see [A note on Git line endings](#a-note-on-git-line-endings) below).
 
 Windows blocks unsigned scripts by default ("running scripts is disabled on this system"), so run `deploy.ps1` through `powershell -ExecutionPolicy Bypass -File`, which allows that one run only. (The `Set-ExecutionPolicy Bypass -Scope Process` line in Step 1 lasted only as long as that PowerShell window.)
 
@@ -168,13 +168,13 @@ Distributions that run systemd start Docker on every launch. Ubuntu installed wi
 1. Follow Docker's [Windows install instructions](https://docs.docker.com/desktop/install/windows-install/), which link the installer for your machine (x86_64 or Arm64).
 2. Start Docker Desktop, open **Settings -> General**, and confirm **Use the WSL 2 based engine** is checked.
 
-   ![settings general](../images/settings_general.png)
+   ![settings general](../../images/settings_general.png)
 
    Do **not** enable "Expose daemon on tcp://localhost:2375" -- that opens the Docker Engine API on your machine with no authentication. WSL integration (next step) already gives your Linux distro access to Docker without it.
 
 3. Open **Settings -> Resources -> WSL Integration**, enable **Enable integration with my default WSL distro**, and turn on any additional distros you use.
 
-   ![wsl integration](../images/wsl_integration.png)
+   ![wsl integration](../../images/wsl_integration.png)
 
 4. From your WSL2 distribution, confirm Docker is reachable: `docker --version`
 5. Install the AWS CLI and Git inside your WSL2 distribution, if you haven't already:
@@ -244,4 +244,4 @@ The first time you run `docker compose up -d`, Windows Defender Firewall may pro
 
 ## A note on Git line endings
 
-Windows' Git defaults to converting line endings on checkout (`core.autocrlf=true`). This repository's [`.gitattributes`](../.gitattributes) forces the config files this stack depends on (`nginx.conf`, `uwsgi.ini`, `mapproxy.yaml`, and similar) to always check out with Unix (`LF`) line endings, since a `uwsgi.ini` saved with Windows (`CRLF`) line endings prevents uWSGI from starting. If you cloned this repository before `.gitattributes` was added, either run `git config --global core.autocrlf input` and re-clone, or -- on native Windows (Option A) -- run `.\deploy.ps1 -Prep` to normalize the existing checkout in place without re-cloning.
+Windows' Git defaults to converting line endings on checkout (`core.autocrlf=true`). This repository's [`.gitattributes`](../../.gitattributes) forces the config files this stack depends on (`nginx.conf`, `uwsgi.ini`, `mapproxy.yaml`, and similar) to always check out with Unix (`LF`) line endings, since a `uwsgi.ini` saved with Windows (`CRLF`) line endings prevents uWSGI from starting. If you cloned this repository before `.gitattributes` was added, either run `git config --global core.autocrlf input` and re-clone, or -- on native Windows (Option A) -- run `.\deploy.ps1 -Prep` to normalize the existing checkout in place without re-cloning.

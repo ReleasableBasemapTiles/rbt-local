@@ -40,7 +40,7 @@ This downloads `RBT.mbtiles` only if the mirror's copy is newer than yours (`TER
 
 ## Switching deployments
 
-Say you ran the [EPSG:4087 deployment](deployment-4087.md) and want the default one again, or want to start using `--no-nginx`. All four deployments are one Compose project, so containers from the old one can be left behind (Compose calls them *orphans*). The deploy scripts clean them up: `--deploy` runs `docker compose up -d --wait --remove-orphans`, so you only need to run the deployment you want next:
+Say you ran the [EPSG:4087 deployment](advanced/epsg-4087.md) and want the default one again, or want to start using `--no-nginx`. All four deployments are one Compose project, so containers from the old one can be left behind (Compose calls them *orphans*). The deploy scripts clean them up: `--deploy` runs `docker compose up -d --wait --remove-orphans`, so you only need to run the deployment you want next:
 
 ```bash
 ./deploy.sh --deploy                     # the deployment you want next, e.g. add --no-nginx
@@ -88,7 +88,7 @@ Remove-Item tileserver\data\*\*.mbtiles
 Remove-Item -Recurse -Force nginx\cache\tile_cache
 ```
 
-**To remove everything**, delete the `rbt-local` folder after the steps above. The `--init` step also installed Docker, the AWS CLI and Git; remove them with your package manager only if nothing else on the machine needs them (for example `brew uninstall --cask docker-desktop` on macOS, or `choco uninstall docker-desktop` on Windows). Inside WSL2, deleting files doesn't shrink the distribution's virtual disk -- see [A note on disk space](install-windows.md#a-note-on-disk-space).
+**To remove everything**, delete the `rbt-local` folder after the steps above. The `--init` step also installed Docker, the AWS CLI and Git; remove them with your package manager only if nothing else on the machine needs them (for example `brew uninstall --cask docker-desktop` on macOS, or `choco uninstall docker-desktop` on Windows). Inside WSL2, deleting files doesn't shrink the distribution's virtual disk -- see [A note on disk space](install/windows.md#a-note-on-disk-space).
 
 ## Collecting diagnostics for support
 

@@ -82,7 +82,7 @@ services:
       # PMTILES_3857_URL in .env (such as s3://my-bucket/pmtiles/3857) to
       # serve RBT.pmtiles and TERRAIN.pmtiles from there instead -- see
       # tileserver/config/start-tileserver.sh and
-      # docs/deployment-pmtiles-s3.md.
+      # docs/advanced/pmtiles-s3.md.
       - PMTILES_URL=${PMTILES_3857_URL:-}
       # The S3 bucket's region, for TileserverGL's S3 client; passed on only
       # when set in .env, and TileserverGL assumes us-east-1 without it.

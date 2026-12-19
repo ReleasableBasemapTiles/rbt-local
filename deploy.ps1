@@ -2,7 +2,7 @@
 #
 # Bootstrap a native Windows 11 host and deploy the RBT Docker Compose stack
 # using Chocolatey and Docker Desktop -- no WSL2 Linux distribution needed.
-# See docs/install-windows.md for the manual equivalent of each step, or run
+# See docs/install/windows.md for the manual equivalent of each step, or run
 # with -Help.
 #
 #   .\deploy.ps1
@@ -92,7 +92,7 @@ and downloading map data. Pair them with a step, such as -Deploy or -Check.
              (tileservergl4087) serving EPSG:4087 MBTiles, and points
              mapproxy at mapproxy.4087.yaml so its EPSG:4326 caches
              reproject from EPSG:4087 instead of EPSG:3857 (see
-             docs/deployment-4087.md).
+             docs/advanced/epsg-4087.md).
              Combines with -NoNginx and -Force. With -Download (or no step
              switches), also downloads the EPSG:4087 RBT.mbtiles/
              TERRAIN.mbtiles into tileserver\data\4087\.
@@ -137,7 +137,7 @@ same key in .env):
   S3_BUCKET_TERRAIN_4087  Same as S3_BUCKET_TERRAIN, but for the EPSG:4087
                            TERRAIN.mbtiles (only used with -Use4087).
 
-Serving the map data as PMTiles instead (see docs/deployment-pmtiles-s3.md):
+Serving the map data as PMTiles instead (see docs/advanced/pmtiles-s3.md):
 set these in .env, because Compose passes them to the tileserver
 containers, which then read RBT.pmtiles and TERRAIN.pmtiles from there with
 the AWS SDK's default credentials (on EC2, the instance's role). For a
@@ -587,7 +587,7 @@ function Get-RemoteObjectInfo {
 # PMTILES_3857_URL and PMTILES_4087_URL (environment or .env) make that
 # projection's tileserver container read RBT.pmtiles and TERRAIN.pmtiles from
 # the URL instead of the MBTiles in tileserver/data/<epsg>/ (see
-# tileserver/config/start-tileserver.sh and docs/deployment-pmtiles-s3.md).
+# tileserver/config/start-tileserver.sh and docs/advanced/pmtiles-s3.md).
 # Compose hands the variable to the container; these let the steps here skip
 # what that projection no longer needs: its MBTiles, and their download.
 
@@ -810,7 +810,7 @@ function Get-AllMbtiles {
     }
 
     if (-not (Test-CommandExists 'aws')) {
-        Write-ErrorAndExit "The AWS CLI (aws) isn't installed, or this PowerShell window doesn't see it yet. Run .\deploy.ps1 -Init from an elevated PowerShell to install it (then open a new window), or install it yourself (docs/install-windows.md), then re-run."
+        Write-ErrorAndExit "The AWS CLI (aws) isn't installed, or this PowerShell window doesn't see it yet. Run .\deploy.ps1 -Init from an elevated PowerShell to install it (then open a new window), or install it yourself (docs/install/windows.md), then re-run."
     }
 
     if ($fetch3857) {
@@ -843,7 +843,7 @@ function Get-AllMbtiles {
 }
 
 # ---------------------------------------------------------------------------
-# Prep (see docs/install-windows.md -- Docker Desktop's Linux VM writes to
+# Prep (see docs/install/windows.md -- Docker Desktop's Linux VM writes to
 # bind-mounted host directories regardless of Windows ACLs, so there is no
 # chown/chmod equivalent needed here, unlike deploy.sh's fix_permissions)
 # ---------------------------------------------------------------------------
@@ -1018,7 +1018,7 @@ function Show-DockerMemoryWarning {
         return
     }
     if ([long]$mem -lt $script:MinDockerMemoryBytes) {
-        Write-WarningLine "Docker has only $(Format-Bytes ([long]$mem)) of memory for its containers; RBT is built for 16 GB. Raise it in %UserProfile%\.wslconfig (docs/install-windows.md, 'Give WSL2 enough memory') and run 'wsl --shutdown'. Containers that are killed for lack of memory show up as restarting -- see docs/troubleshooting.md."
+        Write-WarningLine "Docker has only $(Format-Bytes ([long]$mem)) of memory for its containers; RBT is built for 16 GB. Raise it in %UserProfile%\.wslconfig (docs/install/windows.md, 'Give WSL2 enough memory') and run 'wsl --shutdown'. Containers that are killed for lack of memory show up as restarting -- see docs/troubleshooting.md."
     }
 }
 
@@ -1059,7 +1059,7 @@ function Assert-MbtilesPresent {
         if (Test-UsesPmtiles $epsg) {
             $problem = Get-PmtilesUrlProblem $epsg
             if ($problem) {
-                Write-ErrorAndExit "$problem (see docs/deployment-pmtiles-s3.md)."
+                Write-ErrorAndExit "$problem (see docs/advanced/pmtiles-s3.md)."
             }
         } elseif ($epsg -eq '3857') {
             $files += @($script:RbtFile3857, $script:TerrainFile3857)
@@ -1401,7 +1401,7 @@ function Test-ToolsAndVersions {
             Write-CheckFail "Docker Compose $composeText is too old: this stack needs $($script:MinComposeVersion) or newer -- see `"Docker or Docker Compose Is Too Old`" in docs/troubleshooting.md"
         }
     } else {
-        Write-CheckFail "docker isn't installed, or this PowerShell window doesn't see it yet -- .\deploy.ps1 -Init installs it (docs/install-windows.md)"
+        Write-CheckFail "docker isn't installed, or this PowerShell window doesn't see it yet -- .\deploy.ps1 -Init installs it (docs/install/windows.md)"
     }
 
     if (Test-CommandExists 'aws') {
@@ -1447,7 +1447,7 @@ function Test-DockerEngineAndMemory {
     if ($LASTEXITCODE -ne 0 -or $mem -notmatch '^\d+$') {
         Write-CheckWarn "Couldn't read how much memory Docker has"
     } elseif ([long]$mem -lt $script:MinDockerMemoryBytes) {
-        Write-CheckWarn "Docker has only $(Format-Bytes ([long]$mem)) of memory; RBT is built for 16 GB -- raise it in %UserProfile%\.wslconfig (docs/install-windows.md, 'Give WSL2 enough memory') and run 'wsl --shutdown'"
+        Write-CheckWarn "Docker has only $(Format-Bytes ([long]$mem)) of memory; RBT is built for 16 GB -- raise it in %UserProfile%\.wslconfig (docs/install/windows.md, 'Give WSL2 enough memory') and run 'wsl --shutdown'"
     } else {
         Write-CheckPass "Docker has $(Format-Bytes ([long]$mem)) of memory (RBT is built for 16 GB)"
     }
@@ -1571,7 +1571,7 @@ function Test-CheckPmtiles {
     $name = "PMTILES_$($Epsg)_URL"
     $problem = Get-PmtilesUrlProblem $Epsg
     if ($problem) {
-        Write-CheckFail "$problem (see docs/deployment-pmtiles-s3.md)"
+        Write-CheckFail "$problem (see docs/advanced/pmtiles-s3.md)"
         return
     }
     $url = Get-PmtilesUrl $Epsg
@@ -1596,7 +1596,7 @@ function Test-CheckPmtiles {
             if ($info) {
                 Write-CheckPass "$url/$file.pmtiles ($(Format-Bytes $info.Size)), served from S3 ($name)"
             } else {
-                Write-CheckWarn "$url/$file.pmtiles couldn't be read with this machine's AWS credentials (missing, no s3:GetObject, or offline?) -- the tileserver container reads it with its own; see docs/deployment-pmtiles-s3.md"
+                Write-CheckWarn "$url/$file.pmtiles couldn't be read with this machine's AWS credentials (missing, no s3:GetObject, or offline?) -- the tileserver container reads it with its own; see docs/advanced/pmtiles-s3.md"
             }
         }
     } finally {

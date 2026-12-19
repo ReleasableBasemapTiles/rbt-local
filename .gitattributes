@@ -2,7 +2,7 @@
 # endings, regardless of the cloning machine's git config (e.g. Windows'
 # common core.autocrlf=true) -- a uwsgi.ini saved with Windows (CRLF) line
 # endings prevents uWSGI from starting (see "A note on Git line endings" in
-# docs/install-windows.md, and deploy.ps1's -Prep step, which repairs clones
+# docs/install/windows.md, and deploy.ps1's -Prep step, which repairs clones
 # made before this file existed).
 * text=auto
 

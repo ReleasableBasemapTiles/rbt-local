@@ -1,5 +1,5 @@
 # Overlay on docker-compose.yaml for the EPSG:4087 stack (see
-# docs/deployment-4087.md): adds a second TileserverGL container
+# docs/advanced/epsg-4087.md): adds a second TileserverGL container
 # ("tileservergl4087") serving EPSG:4087 MBTiles from tileserver/data/4087,
 # with the same tileserver/fonts, tileserver/styles and config.json, and
 # points MapProxy at mapproxy/config/mapproxy.4087.yaml, whose EPSG:4326

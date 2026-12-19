@@ -1,5 +1,5 @@
 # EPSG:4087 overlay on mapproxy.yaml, for the dual-TileserverGL stack (see
-# docs/deployment-4087.md). MapProxy loads this file instead of
+# docs/advanced/epsg-4087.md). MapProxy loads this file instead of
 # mapproxy.yaml there -- docker-compose.4087.yaml points MAPPROXY_CONFIG at
 # it -- and `base:` merges it over mapproxy.yaml, so this file holds only
 # what changes: an EPSG:4087 source and cache per style, fed by the second

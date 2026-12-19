@@ -1,6 +1,6 @@
 # Installing on macOS
 
-The automated [`deploy.sh --init`](../deploy.sh) step (see the [Quickstart](../README.md#quickstart) in the main README) installs everything below for you via [Homebrew](https://brew.sh/). This page is the manual, step-by-step equivalent, and also covers Docker Desktop details that apply either way.
+The automated [`deploy.sh --init`](../../deploy.sh) step (see the [Quickstart](../../README.md#quickstart) in the main README) installs everything below for you via [Homebrew](https://brew.sh/). This page is the manual, step-by-step equivalent, and also covers Docker Desktop details that apply either way.
 
 ## Step 1: Install Homebrew, prerequisites, and Docker Desktop
 
@@ -28,7 +28,7 @@ docker --version
 docker compose version
 ```
 
-**Give Docker Desktop enough memory.** Docker Desktop runs the containers in its own virtual machine, whose memory limit is separate from your Mac's (by default, a fraction of your RAM -- about half). This stack recommends 16GB, so on a 16GB Mac, open Docker Desktop's **Settings -> Resources -> Advanced**, raise the memory limit as far as you can spare, then choose **Apply & restart**. See [Docker Desktop Runs Out of Memory](troubleshooting.md#macos-docker-desktop-runs-out-of-memory) if containers are killed later.
+**Give Docker Desktop enough memory.** Docker Desktop runs the containers in its own virtual machine, whose memory limit is separate from your Mac's (by default, a fraction of your RAM -- about half). This stack recommends 16GB, so on a 16GB Mac, open Docker Desktop's **Settings -> Resources -> Advanced**, raise the memory limit as far as you can spare, then choose **Apply & restart**. See [Docker Desktop Runs Out of Memory](../troubleshooting.md#macos-docker-desktop-runs-out-of-memory) if containers are killed later.
 
 ## Step 3: Clone the repository
 
@@ -39,7 +39,7 @@ cd rbt-local
 
 ## Step 4: Download the map data and start RBT
 
-Unlike Linux, there's no `chown`/`chmod` permissions step here -- Docker Desktop's VirtioFS file sharing maps your host user into the container regardless of macOS file permissions, and the runtime directories (`mapproxy/data`, `mapproxy/locks` and the others) come with the clone as placeholder files. Download the map data first with the deploy script's download step. It needs only the AWS CLI from Step 1 -- the data comes from a public mirror, so there are no credentials to set up (see [Get the Map Data](../README.md#get-the-map-data) in the main README).
+Unlike Linux, there's no `chown`/`chmod` permissions step here -- Docker Desktop's VirtioFS file sharing maps your host user into the container regardless of macOS file permissions, and the runtime directories (`mapproxy/data`, `mapproxy/locks` and the others) come with the clone as placeholder files. Download the map data first with the deploy script's download step. It needs only the AWS CLI from Step 1 -- the data comes from a public mirror, so there are no credentials to set up (see [Get the Map Data](../../README.md#get-the-map-data) in the main README).
 
 ```bash
 # Download the map data into tileserver/data/3857/ (add --4087 for the
@@ -59,7 +59,7 @@ docker compose down --remove-orphans
 
 ## A note on Apple Silicon vs. Intel
 
-The `maptiler/tileserver-gl` and `nginx` images publish `linux/amd64` and `linux/arm64` builds, so Docker Desktop pulls the right one automatically on both Apple Silicon and Intel Macs, and it builds the MapProxy image from [`Dockerfile.mapproxy`](../Dockerfile.mapproxy) for your Mac's architecture -- no configuration needed.
+The `maptiler/tileserver-gl` and `nginx` images publish `linux/amd64` and `linux/arm64` builds, so Docker Desktop pulls the right one automatically on both Apple Silicon and Intel Macs, and it builds the MapProxy image from [`Dockerfile.mapproxy`](../../Dockerfile.mapproxy) for your Mac's architecture -- no configuration needed.
 
 ## A note on the macOS Firewall
 
