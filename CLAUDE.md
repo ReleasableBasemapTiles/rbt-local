@@ -30,6 +30,7 @@ Request path, with default ports: client -> `nginx` :8082 (optional; the only ti
 | `docs/`, `README.md`, `CHANGELOG.md`, `images/` | The guides. `scripts/prepare_pages.py` copies them into `site-docs/` and `mkdocs` builds `site/` (both gitignored) |
 | `scripts/check.sh`, `.github/scripts/check-*.py` | The checks CI runs, and the same script locally (see [Checks](#checks)) |
 | `.github/` | CI, MapProxy image publishing, Pages, changelog, weekly style sync |
+| `.claude/rules/` | Rules Claude Code loads together with this file. `commit-push-pr.md`: finish a task with a commit, a push and a pull request |
 | `nginx/cache/`, `mapproxy/{data,locks,tile_locks}/` | Runtime bind mounts; git tracks at most a placeholder file in each |
 
 ## Checks
@@ -85,7 +86,7 @@ Plain `docker compose` means the default stack, unless `.env` sets `COMPOSE_FILE
   - `--check`/`-Check` only reads, so it is fine to run whenever it helps (with the stack's flags, such as `--4087`). With `aws` installed it makes `head-object` requests to the public bucket with your AWS credentials (Requester Pays: a fraction of a cent, billed to your account), and with the engine reachable only through sudo on Linux it runs Docker through sudo.
 - **The MapProxy image inputs**: `Dockerfile.mapproxy`, `.dockerignore`, `mapproxy/conda-linux-64.lock`, `mapproxy/conda-linux-aarch64.lock`, `mapproxy/docker/app.py`, `mapproxy/docker/mesh_guard.py` and `.github/workflows/mapproxy-image.yml`. Merging a change to any of them rebuilds and pushes `ghcr.io/releasablebasemaptiles/rbt-local/mapproxy:8.1.0` and `:latest`, which the charts repo deploys, so agree the merge with ReleasableBasemapTiles/charts first. The image installs the lock files' exact conda packages rather than solving `mapproxy/environment.yml` at build time, so it is the same each time it is built. To change a dependency, edit `environment.yml`, run `scripts/lock-mapproxy.sh` and commit both. That is a fresh solve, which moves every package to the newest version the specs allow: read the lock diff, build the image and run the smoke test before you ask. A comment or reordering in `environment.yml` changes nothing that ships, and isn't an image input. Their stale Helm chart comments are known and were left alone on purpose (commit ef05eb4).
 - **`tileserver/styles/RBT-*/`**: owned by ReleasableBasemapTiles/styles. The weekly Sync styles pull request replaces local edits, so style changes belong upstream.
-- **Anything outward-facing**: pushing, opening pull requests, `v*` tags and GitHub Releases, and `gh workflow run` (dispatching `mapproxy-image.yml` publishes an image -- as `8.1.0` and `latest` when run on `main` -- and `sync-styles.yml` opens a pull request).
+- **Anything outward-facing**: `v*` tags and GitHub Releases, `gh workflow run` (dispatching `mapproxy-image.yml` publishes an image -- as `8.1.0` and `latest` when run on `main` -- and `sync-styles.yml` opens a pull request), merging, auto-merge and force-pushing. The one exception is a finished task's own branch and pull request: [.claude/rules/commit-push-pr.md](.claude/rules/commit-push-pr.md) says to commit, push and open it without asking.
 
 ## Keep in sync
 
@@ -106,7 +107,7 @@ These facts are stated in more than one place. When you change one, grep for the
 | A Compose flag or feature a script or Compose file starts using (`healthcheck.start_interval` needs Compose 2.24.0 and Docker Engine 25; `up --wait-timeout` needs 2.17.0) **(checked)** | `MIN_COMPOSE_VERSION` and `MIN_DOCKER_ENGINE_VERSION` in `deploy.sh`, `$script:MinComposeVersion` and `$script:MinDockerEngineVersion` in `deploy.ps1`, README "Requirements", and `docs/troubleshooting.md` "Docker or Docker Compose Is Too Old" |
 | Added a docs page | `mkdocs.yml` `nav` -- `mkdocs build --strict` fails otherwise **(checked)** |
 | Added a config file that must stay LF | `.gitattributes`, and `Repair-ConfigLineEndings` in `deploy.ps1` |
-| The commit conventions | CONTRIBUTING.md, `.cursor/rules/conventional-commits.mdc`, `.githooks/commit-msg`, `commitlint.config.mjs`, `.github/workflows/lint-pr.yml`, `cliff.toml` (how types map to changelog sections), `.github/dependabot.yml` (its commit prefixes), `.github/pull_request_template.md`, this file |
+| The commit conventions | CONTRIBUTING.md, `.cursor/rules/conventional-commits.mdc`, `.githooks/commit-msg`, `commitlint.config.mjs`, `.github/workflows/lint-pr.yml`, `cliff.toml` (how types map to changelog sections), `.github/dependabot.yml` (its commit prefixes), `.github/pull_request_template.md`, `.claude/rules/commit-push-pr.md` (which repeats them in its steps), this file |
 
 ## Invariants
 
@@ -172,6 +173,7 @@ Each of these is explained in a comment where it lives. Keep those comments. Tho
 - The Lint PR workflow checks the title and every commit on the branch. Commits go through commitlint's conventional config: no line over 100 characters (URLs included), and a subject that starts lower-case and has no trailing period.
 - Commit bodies are prose: what changed and why, with bullets for lists. `git log` shows the style.
 - Pull requests are squash-merged, so the title becomes the changelog line. Fill in the template's Summary and Test plan.
+- When a task has changed files and is finished, commit it, push it and open its pull request without asking first. [.claude/rules/commit-push-pr.md](.claude/rules/commit-push-pr.md) has the steps and the limits.
 - Never put `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]` or `[actions skip]` in a commit message, not even quoted. A squash merge that carries one runs no workflows: no CI, no Pages, no changelog.
 - Don't edit `CHANGELOG.md`. The Changelog workflow regenerates it from the commits.
 - `v*` tags version this repository, independently of the MapProxy image's `8.1.0`. GitHub Releases are made by hand.
