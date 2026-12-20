@@ -88,7 +88,7 @@ sudo systemctl enable --now docker;
 
 ## Shared steps (all distributions)
 
-Between cloning and starting the stack, download the map data with the deploy script's download step. It needs only the AWS CLI installed above, run as your normal user -- the data comes from a public mirror, so there are no credentials to set up (see [Get the Map Data](../../README.md#get-the-map-data) in the main README).
+Between cloning and starting the stack, download the map data with the deploy script's download step. It needs the AWS CLI installed above and an AWS sign-in, and runs as your normal user. The data comes from a public AWS S3 bucket that takes no anonymous requests and bills the download to your AWS account, so set up the sign-in first: [Getting Access to the Map Data](../map-data-access.md) walks through it, and ends with `AWS_PROFILE=rbt` in `.env`. See also [Get the Map Data](../../README.md#get-the-map-data) in the main README.
 
 ```bash
 # Clone the RBT project
@@ -106,7 +106,8 @@ sudo chmod -R a-x,ug+rwX,o+rX mapproxy/data mapproxy/locks mapproxy/tile_locks
 sudo chmod 775 nginx/cache
 
 # Download the map data into tileserver/data/3857/ (add --4087 for the
-# EPSG:4087 deployment), as your normal user -- not with sudo
+# EPSG:4087 deployment), as your normal user -- not with sudo, which
+# wouldn't find your AWS sign-in. Set that up first (see above).
 ./deploy.sh --download
 
 # Start the RBT stack from the rbt-local directory. Docker needs root:

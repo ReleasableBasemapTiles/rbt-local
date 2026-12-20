@@ -18,7 +18,8 @@ misses the others fails CI instead of surfacing in a user's deploy:
 - the set of styles across tileserver/styles/, config.json, sync-styles.yml
   and both MapProxy configs, and the "six styles" / "18 layers" counts in docs
 - the style.json rules TileserverGL depends on (sources, sprite, glyphs)
-- the public mirror in deploy.sh, deploy.ps1 and the README
+- the public bucket in deploy.sh, deploy.ps1, the README and
+  docs/map-data-access.md
 - the UWSGI_PROCESSES / UWSGI_CHEAPER defaults everywhere they appear, and
   that uWSGI's harakiri stays below nginx's proxy_read_timeout
 - the Docker Engine and Compose minimums in both scripts and the docs
@@ -496,12 +497,16 @@ def style_json_rules(problems: list[str]) -> None:
             problems.append(f"{rel}: glyphs is {style.get('glyphs')}, want {{fontstack}}/{{range}}.pbf")
 
 
-# -- The public mirror ---------------------------------------------------------
+# -- The public bucket ---------------------------------------------------------
 
 
 @rule
-def public_mirror(problems: list[str]) -> None:
-    """PUBLIC_S3_* in deploy.sh, $script:PublicS3* in deploy.ps1, and the README."""
+def public_bucket(problems: list[str]) -> None:
+    """PUBLIC_S3_* in deploy.sh, $script:PublicS3* in deploy.ps1, and the two pages that name the bucket.
+
+    The README's table and docs/map-data-access.md give the s3:// paths for
+    people who download by hand, so both must name each prefix and the region.
+    The endpoint is only for the scripts' command line; no page repeats it."""
     shell = dict(re.findall(r'^PUBLIC_S3_(\w+)="([^"]*)"', read("deploy.sh"), re.M))
     # PREFIX_3857 -> Prefix3857, the spelling deploy.ps1 uses
     shell = {"".join(part.capitalize() for part in k.split("_")): v for k, v in shell.items()}
@@ -509,13 +514,18 @@ def public_mirror(problems: list[str]) -> None:
     if not shell or not power:
         problems.append("can't find PUBLIC_S3_* in deploy.sh or $script:PublicS3* in deploy.ps1")
         return
-    same("the public mirror settings", {"deploy.sh": shell, "deploy.ps1": power}, problems)
+    same("the public bucket settings", {"deploy.sh": shell, "deploy.ps1": power}, problems)
 
-    readme = read("README.md")
-    for key in ("Endpoint", "Region"):
-        value = shell.get(key)
-        if value and value not in readme:
-            problems.append(f"README.md: doesn't mention the public mirror's {key.lower()} {value}")
+    wanted = ("Prefix3857", "Prefix4087", "Region")
+    missing = [key for key in wanted if not shell.get(key)]
+    if missing:
+        problems.append(f"deploy.sh: can't find the public bucket's {', '.join(missing)}")
+        return
+    for rel in ("README.md", "docs/map-data-access.md"):
+        page = read(rel)
+        for key in wanted:
+            if shell[key] not in page:
+                problems.append(f"{rel}: doesn't mention the public bucket's {key} {shell[key]}")
 
 
 # -- uWSGI and nginx -----------------------------------------------------------

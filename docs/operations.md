@@ -4,7 +4,7 @@ Once RBT is running (see the [Quickstart](../README.md#quickstart)), this page c
 
 Most commands below are written for the default deployment. If you deployed with `--4087` (`-Use4087` on Windows) or `--no-nginx` (`-NoNginx`), add the same flags to the `deploy` commands, and the same `-f` flags to the `docker compose` ones (the last lines the deploy script printed show them). The [README](../README.md#deployment-options) compares the four deployments.
 
-> **Always pair a flag like `--4087` or `--no-nginx` with a step.** Those flags only choose the deployment; on their own, `./deploy.sh --4087` is a *full run* -- it also installs prerequisites and downloads any map data the mirror has a newer copy of. For a routine update, write `./deploy.sh --4087 --deploy`.
+> **Always pair a flag like `--4087` or `--no-nginx` with a step.** Those flags only choose the deployment; on their own, `./deploy.sh --4087` is a *full run* -- it also installs prerequisites and downloads any map data the public bucket has a newer copy of, which AWS bills to your account. For a routine update, write `./deploy.sh --4087 --deploy`.
 
 ## Updating RBT
 
@@ -26,7 +26,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy.ps1 -Refresh -Deploy
 
 ## Updating the map data
 
-The map data is updated periodically on the public mirror.
+The map data is updated periodically in the public bucket. A download needs your AWS sign-in and is billed to your AWS account -- see [Getting Access to the Map Data](map-data-access.md).
 
 ```bash
 ./deploy.sh --download        # add --4087 for the EPSG:4087 deployment
@@ -36,7 +36,7 @@ The map data is updated periodically on the public mirror.
 powershell -ExecutionPolicy Bypass -File .\deploy.ps1 -Download   # add -Use4087 for the EPSG:4087 deployment
 ```
 
-This downloads `RBT.mbtiles` only if the mirror's copy is newer than yours (`TERRAIN.mbtiles` is downloaded once and then left alone), and when it fetched anything it runs the refresh step for you. See [How the deploy scripts download it](../README.md#how-the-deploy-scripts-download-it). Replacing the files by some other means? Run `./deploy.sh --refresh` yourself afterwards.
+This downloads `RBT.mbtiles` only if the bucket's copy is newer than yours (`TERRAIN.mbtiles` is downloaded once and then left alone), and when it fetched anything it runs the refresh step for you. See [How the deploy scripts download it](../README.md#how-the-deploy-scripts-download-it). Replacing the files by some other means? Run `./deploy.sh --refresh` yourself afterwards.
 
 ## Switching deployments
 

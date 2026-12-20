@@ -16,7 +16,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy.ps1 -Check
 
 Add the flags you deployed with (`--4087` and/or `--no-nginx`; `-Use4087` and/or `-NoNginx` on Windows) so it checks the same deployment.
 
-Expect, for a healthy stack: `PASS` for each service (`nginx`, `mapproxy`, `tileservergl`, plus `tileservergl4087` in the EPSG:4087 deployment) running and healthy, `PASS` for nginx's `/healthz` and for the WMTS capabilities document, and the line `Check finished: ... 0 failed` (exit status 0). A `WARN` is worth reading but doesn't fail the check: a map data file that the mirror has replaced with a newer one, say, or a service whose health check is still starting.
+Expect, for a healthy stack: `PASS` for each service (`nginx`, `mapproxy`, `tileservergl`, plus `tileservergl4087` in the EPSG:4087 deployment) running and healthy, `PASS` for nginx's `/healthz` and for the WMTS capabilities document, and the line `Check finished: ... 0 failed` (exit status 0). A `WARN` is worth reading but doesn't fail the check: a map data file that the public bucket has a newer copy of, say, or a service whose health check is still starting.
 
 The check does not draw a tile, so it can't tell you the styles render, and it doesn't see what an nginx cache hit looks like. The commands below do, and are also what to run to see the real output behind a `FAIL`.
 

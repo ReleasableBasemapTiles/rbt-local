@@ -41,7 +41,7 @@ It runs every check in a group even when one fails, so one run lists all the pro
 | `scripts` | ShellCheck on `deploy.sh`, `.githooks/commit-msg`, `scripts/check.sh`, `scripts/lock-mapproxy.sh`, `.github/scripts/smoke-test.sh` and `tileserver/config/start-tileserver.sh`, and a parse of `deploy.ps1` | `shellcheck` and `pwsh` (PowerShell 7) |
 | `compose` | Each of the four Compose stacks (`docker compose config`), and `nginx.conf` with `nginx -t` in the nginx image the Compose file pins | Docker, with the daemon running |
 | `configs` | Every tracked JSON file is valid, and MapProxy's two configs load and keep the MapProxy rules in [CLAUDE.md](CLAUDE.md) (no storage, `origin: nw`, 512px, only the overlay transparent, one reprojection hop) | The Python virtualenv below |
-| `sync` | Facts the repo states in more than one place agree: the image pins, MapProxy's version, that the MapProxy image's conda lock files match `mapproxy/environment.yml` and its inputs match `.dockerignore` and the image workflow, the set of styles and the "six styles" and "18 layers" counts, the `style.json` rules, the public mirror, the uWSGI and nginx timeouts, the Docker minimums | The same virtualenv |
+| `sync` | Facts the repo states in more than one place agree: the image pins, MapProxy's version, that the MapProxy image's conda lock files match `mapproxy/environment.yml` and its inputs match `.dockerignore` and the image workflow, the set of styles and the "six styles" and "18 layers" counts, the `style.json` rules, the public bucket, the uWSGI and nginx timeouts, the Docker minimums | The same virtualenv |
 | `docs` | The docs site builds with `mkdocs build --strict`, and every relative link points at a file that exists | The virtualenv, with MkDocs |
 
 A check whose tool you don't have is skipped with a warning, because few people have every tool. CI fails instead (it sets `CI=true`), so a skipped check still runs before merge.
@@ -74,7 +74,7 @@ rm tileserver/data/*/RBT.mbtiles tileserver/data/*/TERRAIN.mbtiles
 
 For the PMTiles job, write the fixtures with `--pmtiles` and put `PMTILES_3857_URL=/data` and `PMTILES_4087_URL=/data` in `.env` before deploying with `--4087`, run `smoke-test.sh --4087 --pmtiles`, and afterwards remove those two lines from `.env` and the fixtures (`rm tileserver/data/*/*.pmtiles`).
 
-Remove the fixtures when you are done. The downloader skips a file that is already there (`RBT.mbtiles` unless the mirror's copy is newer, `TERRAIN.mbtiles` always), so a leftover fixture would stop `./deploy.sh --download` from fetching the real data.
+Remove the fixtures when you are done. The downloader skips a file that is already there (`RBT.mbtiles` unless the public bucket's copy is newer, `TERRAIN.mbtiles` always), so a leftover fixture would stop `./deploy.sh --download` from fetching the real data.
 
 Pull requests that change `Dockerfile.mapproxy`, `.dockerignore`, `mapproxy/conda-linux-64.lock`, `mapproxy/conda-linux-aarch64.lock`, `mapproxy/docker/app.py` or `mapproxy/docker/mesh_guard.py` also build the MapProxy image, and merging one publishes it (`8.1.0` and `latest`), which the charts repo deploys, so say in the pull request that it changes the image and a maintainer can coordinate the merge with that repo.
 

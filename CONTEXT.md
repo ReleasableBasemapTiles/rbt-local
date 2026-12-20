@@ -18,7 +18,7 @@ Releasable Basemap Tiles (RBT) lets U.S. services and international coalition pa
 - **ReleasableBasemapTiles/styles** (private) is the source of the six styles. A weekly workflow opens a pull request that syncs `tileserver/styles/` from it.
 - **ReleasableBasemapTiles/charts** holds the Helm charts for Kubernetes/OpenShift. They deploy the MapProxy image this repo publishes; this repo covers Docker only.
 - **The MapProxy image** is built from `Dockerfile.mapproxy` and published as `ghcr.io/releasablebasemaptiles/rbt-local/mapproxy` (`8.1.0` and `latest` from `main`).
-- **The public mirror** is a read-only, S3-compatible (RustFS) endpoint that the deploy scripts download the MBTiles from, anonymously.
+- **The public bucket**, `s3://releasable-basemap-tiles/latest/` on AWS S3 (`us-east-1`), is where the deploy scripts download the MBTiles from. It is read-only and Requester Pays, so a download needs the operator's AWS credentials, and AWS bills their account for it.
 - **An operator's own S3 bucket** can instead hold the same data as PMTiles, which TileserverGL reads in place (an S3 PMTiles Source), with the host's AWS credentials.
 - **The docs site**, https://releasablebasemaptiles.github.io/rbt-local/, is built from README, `docs/` and `CHANGELOG.md`.
 - **The hosted example** is a public RBT instance at `tileserver.releasablebasemaptiles.io` and `mapproxy.releasablebasemaptiles.io`, each service on its own host name with no path prefix. [docs/gis-clients.md](docs/gis-clients.md) gives its URLs next to the local ones, and it is where screenshots that show a URL are taken.
@@ -53,19 +53,19 @@ A single-file tile archive laid out for HTTP range requests, so a server can rea
 
 **S3 PMTiles Source**:
 A projection whose map data TileserverGL reads as PMTiles from the URL in `PMTILES_3857_URL` or `PMTILES_4087_URL` (`.env`), usually `s3://bucket/prefix`, instead of the MBTiles in `tileserver/data/<epsg>/`. `tileserver/config/start-tileserver.sh` writes that container's copy of `config.json` at startup. It is independent of the Deployment, and the deploy scripts skip that projection's MBTiles.
-_Avoid_: "the S3 bucket" alone (the Public Mirror is S3-compatible too), "S3 deployment"
+_Avoid_: "the S3 bucket" alone (the Public Bucket is one too), "S3 deployment"
 
 **Vector Map**:
-`RBT.mbtiles` (or `RBT.pmtiles` from an S3 PMTiles Source): the OpenStreetMap-derived vector tiles every style draws. It's updated periodically, and the deploy scripts download it again whenever the mirror's copy is newer.
+`RBT.mbtiles` (or `RBT.pmtiles` from an S3 PMTiles Source): the OpenStreetMap-derived vector tiles every style draws. It's updated periodically, and the deploy scripts download it again whenever the Public Bucket's copy is newer.
 _Avoid_: "the RBT data", "the basemap file"
 
 **Terrain**:
 `TERRAIN.mbtiles` (or `TERRAIN.pmtiles`): Mapbox-encoded raster-DEM tiles (256px), made from USGS SRTM data, that the styles use for hillshading. Downloaded once; it doesn't change.
 _Avoid_: hillshade tiles, DEM file
 
-**Public Mirror**:
-The read-only, S3-compatible (RustFS) endpoint that serves the MBTiles anonymously under `s3://mbtiles/3857/` and `s3://mbtiles/4087/`. Setting an `S3_BUCKET_*` variable swaps in the operator's own bucket for one file.
-_Avoid_: "the S3 bucket", "AWS" (no AWS account or credentials are involved)
+**Public Bucket**:
+The RBT team's read-only AWS S3 bucket (`us-east-1`) that holds the MBTiles under `s3://releasable-basemap-tiles/latest/3857/` and `s3://releasable-basemap-tiles/latest/4087/`, with the same data as PMTiles beside them. It is public -- any AWS account may read it -- and Requester Pays: S3 refuses anonymous requests, each request must be signed and carry `--request-payer requester`, and AWS bills the download to the account that made it (or, through a role, to the role's account). An operator gets access with their own AWS account (Option A) or through an IAM role the RBT team sets up for it (Option C); `docs/map-data-access.md` is the guide. Setting an `S3_BUCKET_*` variable swaps in the operator's own bucket for one file.
+_Avoid_: "public mirror" (the anonymous RustFS endpoint it replaced), "the S3 bucket" alone, "anonymous download", "no credentials needed"
 
 **Style**:
 A MapLibre `style.json`, with its sprites, under `tileserver/styles/<NAME>/`, that turns the Vector Map and Terrain into a map. There are six: RBT-TOPO, RBT-LIGHT, RBT-BROWN, RBT-GRAY, RBT-DARK and RBT-OVERLAY. The directory name is also the style's `config.json` key and the name in every URL.
@@ -153,7 +153,7 @@ A `v*` tag of this repository (Semantic Versioning), recorded in `CHANGELOG.md` 
 - In the EPSG:4087 Deployments only the EPSG:4326 caches change: they reproject from the EPSG:4087 cache instead of the EPSG:3857 one.
 - A **Deployment** is `docker-compose.yaml`, plus the **Compose Overlay** for EPSG:4087, plus the **Compose Override** for nginx.
 - The **Tile Cache** exists only in the Deployments with nginx. New MBTiles or a changed Style need a **Refresh** either way, because TileserverGL reads them only at startup.
-- Each **Native Projection** has its own **Vector Map** and **Terrain** pair, on the **Public Mirror** and in `tileserver/data/<epsg>/`.
+- Each **Native Projection** has its own **Vector Map** and **Terrain** pair, in the **Public Bucket** and in `tileserver/data/<epsg>/`.
 
 ## Example dialogue
 
@@ -168,7 +168,7 @@ A `v*` tag of this repository (Semantic Versioning), recorded in `CHANGELOG.md` 
 - "tileserver" was used for the `tileserver/` directory, the `tileservergl` service and TileserverGL itself.
 - "source" was used for a MapProxy **Source** and for a `style.json` source; "layer" for a MapProxy **Layer** and for a style layer.
 - "default" was used for the **Default Deployment** and for the default values in `.env.example`.
-- "S3" was used for the **Public Mirror** (S3-compatible, downloaded from), an operator's own bucket for the MBTiles download (`S3_BUCKET_*`), and an **S3 PMTiles Source** (read in place, never downloaded).
+- "S3" was used for the **Public Bucket** (downloaded from), an operator's own bucket for the MBTiles download (`S3_BUCKET_*`), and an **S3 PMTiles Source** (read in place, never downloaded).
 - "RBT" was used for the program, for `RBT.mbtiles` (the **Vector Map**), and for the `RBT` data key in `config.json`.
 - A Style's name (RBT-LIGHT: its directory, `config.json` key and URLs) differs from its `style.json` id (RBT-CANVAS-LIGHT). Only the name is used.
 - "8.1.0" is MapProxy's version and the MapProxy Image's tag, never a **Release** of this repository.

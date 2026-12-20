@@ -46,12 +46,12 @@ order listed here, regardless of the order given on the command line):
              Desktop's own internal VM is all that needs it), and Docker
              Desktop (WSL2 engine).
   -Download  Download RBT.mbtiles/TERRAIN.mbtiles into
-             tileserver\data\3857\ -- from the public RBT mirror (no AWS
-             credentials needed) unless S3_BUCKET_RBT/S3_BUCKET_TERRAIN
-             point at your own bucket (see below). Before each download it
-             checks that the disk has room, and afterwards that the file is
-             the size the mirror reports. Whenever this actually fetches a
-             file, -Refresh runs too.
+             tileserver\data\3857\ -- from the public RBT bucket, with your
+             AWS credentials (see below), unless S3_BUCKET_RBT/
+             S3_BUCKET_TERRAIN point at your own bucket. Before each
+             download it checks that the disk has room, and afterwards that
+             the file is the size the bucket reports. Whenever this actually
+             fetches a file, -Refresh runs too.
   -Prep      Create the mapproxy/nginx/tileserver runtime directories and
              normalize their config files to LF line endings (uWSGI refuses
              to start if uwsgi.ini has Windows CRLF endings).
@@ -68,7 +68,7 @@ order listed here, regardless of the order given on the command line):
   -Check     Report on this machine and the selected stack without
              changing anything. One PASS, WARN or FAIL line each for: the
              tools and their versions, the Docker engine and its memory,
-             the map data (and whether the mirror has a newer copy), free
+             the map data (and whether the bucket has a newer copy), free
              disk space, the published ports, the running services against
              the switches given, and -- if the stack is running -- /healthz
              and the WMTS capabilities. Exits 1 if anything FAILs. It runs
@@ -98,7 +98,7 @@ and downloading map data. Pair them with a step, such as -Deploy or -Check.
              TERRAIN.mbtiles into tileserver\data\4087\.
 
 Usage:
-  .\deploy.ps1                        # full run, data from the public mirror
+  .\deploy.ps1                        # full run, data from the public bucket
   .\deploy.ps1 -Init                  # just install prerequisites
   .\deploy.ps1 -Download -Prep        # just refresh data + runtime dirs
   .\deploy.ps1 -Refresh               # reload styles/MBTiles, purge cache
@@ -116,16 +116,19 @@ and enabling the WSL2 platform both need it. -Download, -Prep, -Refresh,
 -Deploy, and -Check do not need elevation.
 
 Where the data comes from: by default, each MBTiles file is downloaded
-anonymously from the public RBT mirror (an S3-compatible endpoint, see
-$script:PublicS3* in this script) -- no AWS credentials or .env needed.
-Setting a file's S3_BUCKET_* variable below downloads that file from your
-own bucket instead. Unlike Linux `sudo`, Windows elevation keeps your
-normal user profile active, so those downloads still use your own AWS
-credential chain (%USERPROFILE%\.aws\credentials, environment variables,
-or AWS_PROFILE) exactly as `aws s3 cp` would in a non-elevated shell --
-nothing here configures AWS credentials for you.
+from the public RBT bucket on AWS S3 (see $script:PublicS3* in this
+script). It is a Requester Pays bucket, which takes no anonymous requests:
+you need an AWS account, and that account pays AWS for the download.
+docs/map-data-access.md shows how to set that up. Setting a file's
+S3_BUCKET_* variable below downloads that file from your own bucket
+instead. Unlike Linux `sudo`, Windows elevation keeps your normal user
+profile active, so either way the downloads use your own AWS credential
+chain (%USERPROFILE%\.aws\credentials, environment variables, or
+AWS_PROFILE) exactly as `aws s3 cp` would in a non-elevated shell --
+nothing here configures AWS credentials for you. Set AWS_PROFILE in .env to
+pick a profile.
 
-Optional environment variables (each overrides the public mirror for one
+Optional environment variables (each overrides the public bucket for one
 file; a value already set in the environment takes precedence over the
 same key in .env):
   S3_BUCKET_RBT      Bucket (optionally with a prefix), no filename, e.g.
@@ -513,48 +516,72 @@ function Get-S3ObjectKey {
     return ''
 }
 
-# The global `aws` flags for one download: the public mirror's (anonymous,
-# on its own endpoint) when $Public, else none, so your own AWS config and
-# credential chain apply. On the command line so they beat any
-# AWS_ENDPOINT_URL or region in the environment, and so an older AWS CLI
-# that ignores AWS_ENDPOINT_URL can't send s3://mbtiles to a same-named AWS
-# bucket. Splatted (aws @flags ...), where an empty array adds nothing.
+# The global `aws` flags for one download: the public bucket's endpoint and
+# region when $Public, else none. Both kinds of download use your own AWS
+# config and credential chain: the public bucket is Requester Pays, and S3
+# refuses anonymous requests to one. The public bucket's flags go on the
+# command line so they beat any AWS_ENDPOINT_URL or region in the
+# environment: someone whose own bucket (S3_BUCKET_*) is on an S3-compatible
+# store sets those, and the files they left on the public bucket must still
+# come from AWS. Splatted (aws @flags ...), where an empty array adds nothing.
 function Get-S3SourceArgs {
     param([bool]$Public)
     if ($Public) {
-        return @('--no-sign-request', '--endpoint-url', $script:PublicS3Endpoint, '--region', $script:PublicS3Region)
+        return @('--endpoint-url', $script:PublicS3Endpoint, '--region', $script:PublicS3Region)
+    }
+    return @()
+}
+
+# The flags that follow the subcommand for one download: for the public
+# bucket, --request-payer, which says the caller's account pays for the
+# request. A Requester Pays bucket answers 403 without it. It is an option
+# of the subcommand, not of `aws`, which is why it can't travel with
+# Get-S3SourceArgs; `s3 cp` and `s3api head-object` -- the two calls made
+# with these -- both take it. It changes nothing for the bucket's owner, or
+# for a role in the owner's account (the role the RBT team sets up for a
+# customer), so one command line serves every caller.
+function Get-S3CommandArgs {
+    param([bool]$Public)
+    if ($Public) {
+        return @('--request-payer', 'requester')
     }
     return @()
 }
 
 # Works out where one MBTiles file comes from: the S3_BUCKET_* variable named
-# by $BucketEnvVarName when it is set, else the public mirror's $PublicPrefix.
-# Returns Prefix (the s3:// prefix), AwsArgs (from Get-S3SourceArgs) and
-# Source (a description for messages).
+# by $BucketEnvVarName when it is set, else the public bucket's $PublicPrefix.
+# Returns Prefix (the s3:// prefix), AwsArgs (from Get-S3SourceArgs),
+# CommandArgs (from Get-S3CommandArgs), Public (whether it is the public
+# bucket) and Source (a description for messages).
 function Resolve-S3Source {
     param([string]$BucketEnvVarName, [string]$PublicPrefix)
     $bucketValue = [System.Environment]::GetEnvironmentVariable($BucketEnvVarName)
     if (-not [string]::IsNullOrWhiteSpace($bucketValue)) {
         return [pscustomobject]@{
-            Prefix  = ConvertTo-S3Uri $bucketValue
-            AwsArgs = @(Get-S3SourceArgs -Public $false)
-            Source  = $BucketEnvVarName
+            Prefix      = ConvertTo-S3Uri $bucketValue
+            AwsArgs     = @(Get-S3SourceArgs -Public $false)
+            CommandArgs = @(Get-S3CommandArgs -Public $false)
+            Public      = $false
+            Source      = $BucketEnvVarName
         }
     }
     return [pscustomobject]@{
-        Prefix  = $PublicPrefix
-        AwsArgs = @(Get-S3SourceArgs -Public $true)
-        Source  = "the public mirror at $($script:PublicS3Endpoint)"
+        Prefix      = $PublicPrefix
+        AwsArgs     = @(Get-S3SourceArgs -Public $true)
+        CommandArgs = @(Get-S3CommandArgs -Public $true)
+        Public      = $true
+        Source      = 'the public bucket'
     }
 }
 
 # Returns [pscustomobject]@{ LastModifiedUtc = [datetime]; Size = [long] }
 # for an S3 object, or $null if it can't be read -- e.g. missing object, or
-# an IAM policy that allows GetObject but not this HeadObject call. One call
-# answers both "is the mirror's copy newer?" and "how much room does the
-# download need, and did all of it arrive?". $AwsArgs comes from
-# Get-S3SourceArgs; $ExtraArgs go to `aws` as well (-Check passes timeouts, so
-# an offline machine isn't left waiting).
+# an IAM policy that allows GetObject but not this HeadObject call, or no AWS
+# credentials. One call answers both "is the bucket's copy newer?" and "how
+# much room does the download need, and did all of it arrive?". $AwsArgs
+# comes from Get-S3SourceArgs; $ExtraArgs follow the subcommand: the source's
+# CommandArgs (Get-S3CommandArgs), and the timeouts -Check passes so an
+# offline machine isn't left waiting.
 function Get-RemoteObjectInfo {
     param([string]$RemoteUri, [string[]]$AwsArgs, [string[]]$ExtraArgs = @())
     # A failed head-object prints to stderr, which 2>$null would make fatal
@@ -690,9 +717,9 @@ function Assert-FreeSpace {
     }
 }
 
-# Removes the file and stops when it isn't the size the mirror reported: a
+# Removes the file and stops when it isn't the size the bucket reported: a
 # truncated copy can pass for a finished one (the next run would see a file
-# newer than the mirror's and skip it), and the tileserver would fail on it
+# newer than the bucket's and skip it), and the tileserver would fail on it
 # much later and less clearly. $Expected is $null when the size is unknown.
 function Assert-DownloadedSize {
     param([string]$Dest, $Expected)
@@ -702,7 +729,7 @@ function Assert-DownloadedSize {
     $actual = (Get-Item -LiteralPath $Dest).Length
     if ($actual -ne $Expected) {
         Remove-Item -LiteralPath $Dest -Force
-        Write-ErrorAndExit "$Dest is $actual bytes but the mirror's copy is $Expected, so it was removed. Re-run .\deploy.ps1 -Download to fetch it again."
+        Write-ErrorAndExit "$Dest is $actual bytes but the bucket's copy is $Expected, so it was removed. Re-run .\deploy.ps1 -Download to fetch it again."
     }
 }
 
@@ -711,11 +738,14 @@ function Assert-DownloadedSize {
 # periodically). CheckRemote=$false just downloads once and leaves the local
 # file alone afterwards (used for TERRAIN.mbtiles, which never changes).
 # -Force always re-downloads regardless of CheckRemote. PublicPrefix is the
-# public mirror's s3:// prefix for this file, used when BucketEnvVarName is
+# public bucket's s3:// prefix for this file, used when BucketEnvVarName is
 # unset. Before a download it clears partial files and checks the disk has
-# room; after it, that the size matches. If the mirror's metadata can't be
+# room; after it, that the size matches. If the bucket's metadata can't be
 # read those two checks are skipped with a warning rather than blocking a
-# download that would have worked.
+# download that would have worked. For the same reason nothing here tests
+# for AWS credentials first: a test that S3 itself doesn't make could refuse
+# a download that would have worked, so a missing credential shows up as the
+# AWS CLI's own error, followed by where to read about it.
 function Get-MbtilesFile {
     param(
         [string]$BucketEnvVarName,
@@ -725,10 +755,11 @@ function Get-MbtilesFile {
     )
 
     $filename = Split-Path -Leaf $Dest
-    $mirror = Resolve-S3Source -BucketEnvVarName $BucketEnvVarName -PublicPrefix $PublicPrefix
-    $prefix = $mirror.Prefix
-    $awsArgs = $mirror.AwsArgs
-    $source = $mirror.Source
+    $s3Source = Resolve-S3Source -BucketEnvVarName $BucketEnvVarName -PublicPrefix $PublicPrefix
+    $prefix = $s3Source.Prefix
+    $awsArgs = $s3Source.AwsArgs
+    $commandArgs = $s3Source.CommandArgs
+    $source = $s3Source.Source
     $remoteUri = "$prefix/$filename"
     $destExists = (Test-Path $Dest -PathType Leaf) -and ((Get-Item $Dest).Length -gt 0)
     $needDownload = $true
@@ -744,7 +775,7 @@ function Get-MbtilesFile {
         $needDownload = $false
     } else {
         $infoRead = $true
-        $remoteInfo = Get-RemoteObjectInfo -RemoteUri $remoteUri -AwsArgs $awsArgs
+        $remoteInfo = Get-RemoteObjectInfo -RemoteUri $remoteUri -AwsArgs $awsArgs -ExtraArgs $commandArgs
         if ($null -ne $remoteInfo) {
             $remoteMTime = $remoteInfo.LastModifiedUtc
             $localMTime = (Get-Item $Dest).LastWriteTimeUtc
@@ -768,7 +799,7 @@ function Get-MbtilesFile {
     # The size is needed whichever way this got here; read it now unless the
     # up-to-date check above already did (or already failed to).
     if (-not $infoRead) {
-        $remoteInfo = Get-RemoteObjectInfo -RemoteUri $remoteUri -AwsArgs $awsArgs
+        $remoteInfo = Get-RemoteObjectInfo -RemoteUri $remoteUri -AwsArgs $awsArgs -ExtraArgs $commandArgs
     }
 
     Remove-PartialDownloads -Dest $Dest
@@ -781,9 +812,16 @@ function Get-MbtilesFile {
         Write-WarningLine "Couldn't read $filename's size from $source, so the free-space and size checks are skipped"
         Write-DeployLog "Downloading $filename from $remoteUri ($source)"
     }
-    aws @awsArgs s3 cp $remoteUri $Dest
+    aws @awsArgs s3 cp $remoteUri $Dest @commandArgs
     if ($LASTEXITCODE -ne 0) {
-        Write-ErrorAndExit "Downloading $filename failed (aws s3 cp exit $LASTEXITCODE). Re-run .\deploy.ps1 -Download to try again -- the AWS CLI starts the file over, and the partial copy is removed first."
+        # The public bucket needs AWS credentials, which is the likeliest
+        # cause on a machine that has never downloaded from it. Your own
+        # bucket's failures are explained by the AWS CLI's own error.
+        $hint = ''
+        if ($s3Source.Public) {
+            $hint = ' The public bucket is Requester Pays, so the download needs AWS credentials: docs/map-data-access.md shows how to set them up.'
+        }
+        Write-ErrorAndExit "Downloading $filename failed (aws s3 cp exit $LASTEXITCODE).$hint Re-run .\deploy.ps1 -Download to try again -- the AWS CLI starts the file over, and the partial copy is removed first."
     }
     Assert-DownloadedSize -Dest $Dest -Expected $expectedSize
     $script:DataUpdated = $true
@@ -1465,8 +1503,8 @@ function Test-CheckSettings {
     Write-CheckPass "UWSGI_PROCESSES=$processes and UWSGI_CHEAPER=$cheaper let uWSGI start"
 }
 
-# One MBTiles file: is it there, and (for RBT.mbtiles, which the mirror
-# updates) is the mirror's copy newer? Reads the mirror with short timeouts
+# One MBTiles file: is it there, and (for RBT.mbtiles, which the bucket
+# updates) is the bucket's copy newer? Reads the bucket with short timeouts
 # and one attempt, so an offline machine gets a warning in seconds instead of
 # waiting out the AWS CLI's retries. A missing or stale file adds its size to
 # CheckNeededBytes for the disk-space check, the same room Assert-FreeSpace
@@ -1499,14 +1537,14 @@ function Test-MbtilesFile {
     }
 
     $present = (Test-Path -LiteralPath $Dest -PathType Leaf) -and ((Get-Item -LiteralPath $Dest).Length -gt 0)
-    $mirror = Resolve-S3Source -BucketEnvVarName $BucketEnvVarName -PublicPrefix $PublicPrefix
+    $s3Source = Resolve-S3Source -BucketEnvVarName $BucketEnvVarName -PublicPrefix $PublicPrefix
     $remoteInfo = $null
     if ((-not $present -or $CheckRemote) -and (Test-CommandExists 'aws')) {
         $previousAttempts = $env:AWS_MAX_ATTEMPTS
         $env:AWS_MAX_ATTEMPTS = '1'
         try {
-            $remoteInfo = Get-RemoteObjectInfo -RemoteUri "$($mirror.Prefix)/$filename" -AwsArgs $mirror.AwsArgs `
-                -ExtraArgs @('--cli-connect-timeout', '5', '--cli-read-timeout', '15')
+            $remoteInfo = Get-RemoteObjectInfo -RemoteUri "$($s3Source.Prefix)/$filename" -AwsArgs $s3Source.AwsArgs `
+                -ExtraArgs (@($s3Source.CommandArgs) + @('--cli-connect-timeout', '5', '--cli-read-timeout', '15'))
         } finally {
             if ($null -eq $previousAttempts) {
                 Remove-Item Env:\AWS_MAX_ATTEMPTS -ErrorAction SilentlyContinue
@@ -1531,13 +1569,13 @@ function Test-MbtilesFile {
     if (-not $CheckRemote) {
         Write-CheckPass "$rel ($(Format-Bytes $size))"
     } elseif ($null -eq $remoteInfo) {
-        Write-CheckWarn "$rel ($(Format-Bytes $size)) is present, but $($mirror.Source) couldn't be read to see whether it has a newer copy (offline, or no aws?)"
+        Write-CheckWarn "$rel ($(Format-Bytes $size)) is present, but $($s3Source.Source) couldn't be read to see whether it has a newer copy (offline, no aws, or no AWS credentials? See docs/map-data-access.md)"
     } elseif ($remoteInfo.LastModifiedUtc -gt (Get-Item -LiteralPath $Dest).LastWriteTimeUtc) {
         $script:CheckNeededBytes += $remoteInfo.Size
         $modified = $remoteInfo.LastModifiedUtc.ToString('yyyy-MM-dd HH:mm:ss', [System.Globalization.CultureInfo]::InvariantCulture)
-        Write-CheckWarn "$rel ($(Format-Bytes $size)) is out of date: a newer copy exists, modified $modified UTC (source: $($mirror.Source)) -- $downloadCmd fetches it and refreshes the stack"
+        Write-CheckWarn "$rel ($(Format-Bytes $size)) is out of date: a newer copy exists, modified $modified UTC (source: $($s3Source.Source)) -- $downloadCmd fetches it and refreshes the stack"
     } else {
-        Write-CheckPass "$rel ($(Format-Bytes $size)) is up to date with $($mirror.Source)"
+        Write-CheckPass "$rel ($(Format-Bytes $size)) is up to date with $($s3Source.Source)"
     }
 }
 
@@ -1652,7 +1690,7 @@ function Test-CheckDiskSpace {
         Write-CheckPass "$(Format-Bytes $free) free on the disk that holds tileserver\data"
     }
     if ($script:CheckNeededUnknown) {
-        Write-CheckWarn "The size of the missing map data couldn't be read from the mirror, so whether it fits on the disk isn't known (it is several hundred GB -- the README's 'Get the Map Data' shows how to list the sizes)"
+        Write-CheckWarn "The size of the missing map data couldn't be read from the bucket (offline, no aws, or no AWS credentials?), so whether it fits on the disk isn't known (it is several hundred GB -- docs/map-data-access.md lists the sizes and shows how to get access)"
     }
 }
 
@@ -1862,13 +1900,17 @@ $script:TerrainFile3857 = Join-Path $script:DataDir3857 'TERRAIN.mbtiles'
 $script:DataDir4087 = Join-Path $script:DataDir '4087'
 $script:RbtFile4087 = Join-Path $script:DataDir4087 'RBT.mbtiles'
 $script:TerrainFile4087 = Join-Path $script:DataDir4087 'TERRAIN.mbtiles'
-# Public, read-only mirror of the MBTiles on an S3-compatible (RustFS)
-# endpoint. Used for every file whose S3_BUCKET_* variable is unset, with
-# anonymous (unsigned) requests, so no AWS credentials are needed.
-$script:PublicS3Endpoint = 'https://rustfs-rbt-agc-dev.apps.kubic.dev.ngaxc.net'
+# The public, read-only RBT bucket on AWS S3 that holds the MBTiles. Used for
+# every file whose S3_BUCKET_* variable is unset. It is a Requester Pays
+# bucket: S3 refuses anonymous requests to one, so each request is signed
+# with your own AWS credentials and says the requester pays (see
+# Get-S3SourceArgs, Get-S3CommandArgs and docs/map-data-access.md). The
+# endpoint is the region's own, written out so that Get-S3SourceArgs can put
+# it on the command line.
+$script:PublicS3Endpoint = 'https://s3.us-east-1.amazonaws.com'
 $script:PublicS3Region = 'us-east-1'
-$script:PublicS3Prefix3857 = 's3://mbtiles/3857'
-$script:PublicS3Prefix4087 = 's3://mbtiles/4087'
+$script:PublicS3Prefix3857 = 's3://releasable-basemap-tiles/latest/3857'
+$script:PublicS3Prefix4087 = 's3://releasable-basemap-tiles/latest/4087'
 $script:ForceDownload = [bool]$Force
 $script:WithNginx = -not [bool]$NoNginx
 $script:Use4087 = [bool]$Use4087
@@ -1903,7 +1945,7 @@ $script:DataUpdated = $false
 # Filled in by -Check's checks, for the checks that follow them: the PASS,
 # WARN and FAIL counts; whether the Docker engine answered; which of the
 # stack's containers are running (names); and how many bytes the map data
-# still to be downloaded will need ($script:CheckNeededUnknown when the mirror
+# still to be downloaded will need ($script:CheckNeededUnknown when the bucket
 # wouldn't say).
 $script:CheckPassed = 0
 $script:CheckWarned = 0
