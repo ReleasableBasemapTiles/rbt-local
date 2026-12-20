@@ -60,13 +60,14 @@ Clone to a path on your `C:` drive (e.g. `C:\Users\<you>\rbt-local`) rather than
 
 ### Step 4: Download the map data and start RBT
 
-Unlike Linux/WSL2, there's no `chown`/`chmod` step here -- Docker Desktop's Linux VM writes to bind-mounted Windows directories as whatever uid the container runs as, regardless of Windows ACLs, and the runtime directories (`mapproxy/data`, `mapproxy/locks` and the others) come with the clone as placeholder files. Download the map data first with the deploy script's download step, which doesn't need an elevated PowerShell. It needs only the AWS CLI from Step 1 -- the data comes from a public mirror, so there are no credentials to set up (see [Get the Map Data](../../README.md#get-the-map-data) in the main README). This repo's config files do need LF line endings for uWSGI to start (`.gitattributes` handles this automatically for new clones -- see [A note on Git line endings](#a-note-on-git-line-endings) below).
+Unlike Linux/WSL2, there's no `chown`/`chmod` step here -- Docker Desktop's Linux VM writes to bind-mounted Windows directories as whatever uid the container runs as, regardless of Windows ACLs, and the runtime directories (`mapproxy/data`, `mapproxy/locks` and the others) come with the clone as placeholder files. Download the map data first with the deploy script's download step, which doesn't need an elevated PowerShell. It needs the AWS CLI from Step 1 and an AWS sign-in. The data comes from a public AWS S3 bucket that takes no anonymous requests and bills the download to your AWS account, so set up the sign-in first: [Getting Access to the Map Data](../map-data-access.md) walks through it, and ends with `AWS_PROFILE=rbt` in `.env`. See also [Get the Map Data](../../README.md#get-the-map-data) in the main README. This repo's config files do need LF line endings for uWSGI to start (`.gitattributes` handles this automatically for new clones -- see [A note on Git line endings](#a-note-on-git-line-endings) below).
 
 Windows blocks unsigned scripts by default ("running scripts is disabled on this system"), so run `deploy.ps1` through `powershell -ExecutionPolicy Bypass -File`, which allows that one run only. (The `Set-ExecutionPolicy Bypass -Scope Process` line in Step 1 lasted only as long as that PowerShell window.)
 
 ```powershell
 # Download the map data into tileserver\data\3857\ (add -Use4087 for the
-# EPSG:4087 deployment), then start the RBT stack from the rbt-local directory
+# EPSG:4087 deployment) with your AWS sign-in (see above), then start the RBT
+# stack from the rbt-local directory
 powershell -ExecutionPolicy Bypass -File .\deploy.ps1 -Download
 docker compose up -d --wait
 
@@ -212,8 +213,10 @@ sudo chmod -R a-x,ug+rwX,o+rX mapproxy/data mapproxy/locks mapproxy/tile_locks
 sudo chmod 775 nginx/cache
 
 # Download the map data into tileserver/data/3857/ (add --4087 for the
-# EPSG:4087 deployment) from the public mirror -- no credentials needed (see
-# "Get the Map Data" in the main README). Run it as your normal user.
+# EPSG:4087 deployment) from the public bucket. It needs an AWS sign-in: set
+# that up first, inside WSL2, with "Getting Access to the Map Data"
+# (docs/map-data-access.md). Run it as your normal user -- not with sudo,
+# which wouldn't find the sign-in.
 ./deploy.sh --download
 
 # Start the RBT stack from the rbt-local directory. With Docker Engine,

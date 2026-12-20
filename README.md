@@ -9,6 +9,7 @@ This guide walks through deploying RBT with **Docker Compose** on a single host 
 | You want to... | Do this | Guide |
 | --- | --- | --- |
 | Run RBT on one machine, the quick way | Run `./deploy.sh` (macOS/Linux) or `.\deploy.ps1` (Windows) -- it downloads the [map data](#get-the-map-data) for you | [Quickstart](#quickstart) |
+| Get access to the map data, which needs an AWS account | Set up an AWS sign-in before the first download | [Getting Access to the Map Data](docs/map-data-access.md) |
 | Run each setup step yourself | Follow the manual guide for your OS | [macOS](docs/install/macos.md), [Linux](docs/install/linux.md), [Windows 11](docs/install/windows.md) |
 | Put an AWS ALB or CloudFront in front, instead of the local nginx | Add `--no-nginx` (or `-NoNginx`) | [Deploying Without nginx](docs/advanced/without-nginx.md) |
 | Get sharper EPSG:4326 maps | Add `--4087` (or `-Use4087`) | [The EPSG:4087 Deployment](docs/advanced/epsg-4087.md) |
@@ -21,6 +22,7 @@ This guide walks through deploying RBT with **Docker Compose** on a single host 
 - macOS, Windows 11 (natively, or via WSL2), or Linux
 - An Intel/AMD or Arm64 machine (including Apple Silicon): the `maptiler/tileserver-gl` and `nginx` images publish `linux/amd64` and `linux/arm64` builds, and Docker builds the MapProxy image on your machine from [`Dockerfile.mapproxy`](Dockerfile.mapproxy)
 - Internet connection, for downloading components and the MBTiles data
+- An AWS account, for downloading the MBTiles data. It is published in a public Requester Pays S3 bucket, so AWS bills your account for the download -- [Getting Access to the Map Data](docs/map-data-access.md) shows how to set it up and what it costs
 - Docker Engine 25 or newer with Compose 2.24 or newer (`docker version` and `docker compose version` show them; Docker Desktop 4.27 or later has both). The deploy script installs a current Docker, and both scripts stop with an explanation if what they find is older
 - Minimum 16GB of RAM and 8 cores CPU recommended
 - Disk space: enough for the two MBTiles files described below (four with the EPSG:4087 deployment), **plus** up to 10 GB for nginx's tile cache and room for the MapProxy image. The datasets are updated periodically, so we don't pin sizes here that would go stale -- the `aws s3 ls` command under [Get the Map Data](#get-the-map-data) lists the current ones. Data you [serve from S3 as PMTiles](#serving-it-from-s3-as-pmtiles-instead) needs no disk
@@ -29,7 +31,8 @@ This guide walks through deploying RBT with **Docker Compose** on a single host 
 
 **Before you start**, check that:
 
-- **You have the disk space.** The map data is hundreds of GB, so the first run takes a while. [Get the Map Data](#get-the-map-data) shows the command that lists the current file sizes (it needs the AWS CLI, which the deploy script installs, so on a fresh machine run it after the first `--init` step).
+- **You have an AWS account.** The map data is downloaded from a public AWS S3 bucket that takes no anonymous requests, and AWS bills the download to your account. Step 4 sets this up.
+- **You have the disk space.** The map data is hundreds of GB, so the first run takes a while. [Get the Map Data](#get-the-map-data) shows the command that lists the current file sizes (it needs the AWS CLI and your AWS sign-in, so on a fresh machine run it at the end of step 4).
 - **The ports are free.** RBT publishes ports 8080, 8081 and 8082 (plus 8083 for the [EPSG:4087 deployment](docs/advanced/epsg-4087.md)). If something already uses one, set a different port in `.env` (step 2) rather than stopping that program.
 - **Your machine is big enough.** 16GB of RAM and 8 cores are recommended. On Windows and macOS, Docker Desktop caps its own memory below the machine's total, so see [Installing on Windows 11](docs/install/windows.md) and [Installing on macOS](docs/install/macos.md) for raising it.
 
@@ -42,7 +45,7 @@ Step 3 below has the deploy script check the ports, the disk space and Docker's 
    cd rbt-local
    ```
 
-2. **Optionally, copy `.env.example` to `.env`** to change ports, bind address, or other settings. You don't need it for the map data.
+2. **Copy `.env.example` to `.env`** (`cp .env.example .env`, or `Copy-Item .env.example .env` in PowerShell). Step 4 names your AWS profile in it, and it is also where you change ports, bind address, or other settings.
 
 3. **Optionally, check your machine first.** The `--check` step only reads: it changes nothing, installs nothing and downloads nothing. It needs no administrator rights on Windows either.
 
@@ -52,9 +55,19 @@ Step 3 below has the deploy script check the ports, the disk space and Docker's 
 
    On Windows, use `powershell -ExecutionPolicy Bypass -File .\deploy.ps1 -Check`.
 
-   It prints one `PASS`, `WARN` or `FAIL` line each for Docker and its memory, free disk space, the ports, and the map data, and ends with an error status if anything `FAIL`s. On a machine you haven't set up yet, expect `FAIL` for what step 4 supplies -- Docker, if it isn't installed, and the map data -- and read the other lines: a port that something else holds, or too little disk or memory, is worth fixing before a download that takes hours. You can run it again at any time, and [Verifying Your Installation](docs/verify.md) shows what a healthy stack looks like.
+   It prints one `PASS`, `WARN` or `FAIL` line each for Docker and its memory, free disk space, the ports, and the map data, and ends with an error status if anything `FAIL`s. On a machine you haven't set up yet, expect `FAIL` for what steps 4 and 5 supply -- Docker, if it isn't installed, and the map data -- and read the other lines: a port that something else holds, or too little disk or memory, is worth fixing before a download that takes hours. You can run it again at any time, and [Verifying Your Installation](docs/verify.md) shows what a healthy stack looks like.
 
-4. **Run the deploy script for your computer.** Each one installs every remaining prerequisite, downloads the map data from the public mirror (no credentials needed -- see [How the deploy scripts download it](#how-the-deploy-scripts-download-it)), and starts RBT. No other manual steps are required.
+4. **Set up AWS access to the map data.** First install the prerequisites, which include the AWS CLI (the `aws` command):
+
+   ```bash
+   ./deploy.sh --init
+   ```
+
+   On Windows 11, in PowerShell opened as Administrator: `powershell -ExecutionPolicy Bypass -File .\deploy.ps1 -Init`, then open a new PowerShell window so that it finds `aws`. With WSL2, run `./deploy.sh --init` inside your WSL2 distribution instead, after reading the note on WSL2 in step 5.
+
+   Then follow [Getting Access to the Map Data](docs/map-data-access.md). It takes a few minutes with an AWS account, and ends with `aws s3 ls` listing the map files and `AWS_PROFILE=rbt` set in `.env`. Skip this step on a machine whose AWS CLI is already signed in and can list the bucket.
+
+5. **Run the deploy script for your computer.** Each one installs any prerequisite that is still missing, downloads the map data from the public bucket with your AWS sign-in (see [How the deploy scripts download it](#how-the-deploy-scripts-download-it)), and starts RBT. No other manual steps are required.
 
    **macOS or Linux:**
 
@@ -70,7 +83,7 @@ Step 3 below has the deploy script check the ports, the disk space and Docker's 
 
    **Windows 11 with WSL2**: use `./deploy.sh` inside your WSL2 distribution, as on Linux. Read [Option B in Installing on Windows 11](docs/install/windows.md#option-b-wsl2) first: clone into your Linux home directory (`~`), not under `/mnt/c`, and raise WSL2's memory limit.
 
-5. **Open the style previews** at `http://localhost:8082/tileservergl/` in a browser. If you see the six RBT styles, RBT is working. [Verifying Your Installation](docs/verify.md) has the full checklist, and the script's last lines print the commands for viewing logs and stopping RBT.
+6. **Open the style previews** at `http://localhost:8082/tileservergl/` in a browser. If you see the six RBT styles, RBT is working. [Verifying Your Installation](docs/verify.md) has the full checklist, and the script's last lines print the commands for viewing logs and stopping RBT.
 
 Both scripts are safe to re-run: package installs are skipped when already present, `TERRAIN.mbtiles` only downloads once, and `RBT.mbtiles` re-downloads automatically whenever the S3 object is newer than your local copy. Run either with `--help` / `-Help` to see every available flag -- for example `--init`/`-Init` to just install prerequisites, `--refresh`/`-Refresh` after changing MBTiles or styles, `--check`/`-Check` to see what is wrong without changing anything, or the deployment options below. Each run starts by printing which steps it will perform. `--4087`, `--no-nginx` and `--force` (`-Use4087`, `-NoNginx`, `-Force`) only choose the deployment: on their own they still run every step, so pair them with a step, such as `./deploy.sh --4087 --deploy`.
 
@@ -78,31 +91,33 @@ Prefer to see, or run, each step by hand instead of via the script? See [Install
 
 ## Get the Map Data
 
-RBT serves two map files -- `RBT.mbtiles` (the vector map) and `TERRAIN.mbtiles` (elevation data, for hillshading) -- which `tileserver/config/config.json` references by these exact names. Both are published on a public, read-only mirror, so **there's no access to request and no AWS credentials to set up**: the deploy scripts download them for you as part of the first deployment.
+RBT serves two map files -- `RBT.mbtiles` (the vector map) and `TERRAIN.mbtiles` (elevation data, for hillshading) -- which `tileserver/config/config.json` references by these exact names. Both are published in a public, read-only AWS S3 bucket, `s3://releasable-basemap-tiles/latest/`, in the `us-east-1` region. It is a Requester Pays bucket, so **you need an AWS account, and that account pays AWS for the download**: [Getting Access to the Map Data](docs/map-data-access.md) shows how to set up the sign-in and what a download costs. With that in place, the deploy scripts download the files for you as part of the first deployment.
 
 ### How the deploy scripts download it
 
-`./deploy.sh` (or `.\deploy.ps1` on Windows) runs a download step after installing the prerequisites and before starting the stack. It uses the AWS CLI -- which the script installs -- in anonymous mode (`--no-sign-request`) to copy each file from the mirror to the folder its TileserverGL container reads from:
+`./deploy.sh` (or `.\deploy.ps1` on Windows) runs a download step after installing the prerequisites and before starting the stack. It uses the AWS CLI -- which the script installs -- with your AWS sign-in (the profile that `AWS_PROFILE` names in `.env`, or your default one) to copy each file from the bucket to the folder its TileserverGL container reads from. It adds `--request-payer requester` to each request, which tells AWS that you accept the download charge:
 
-| Deployment | Downloaded from the mirror | Into |
+| Deployment | Downloaded from the public bucket | Into |
 | --- | --- | --- |
-| Every deployment | `s3://mbtiles/3857/RBT.mbtiles`, `s3://mbtiles/3857/TERRAIN.mbtiles` | `tileserver/data/3857/` |
-| [EPSG:4087](docs/advanced/epsg-4087.md) (`--4087` / `-Use4087`) | `s3://mbtiles/4087/RBT.mbtiles`, `s3://mbtiles/4087/TERRAIN.mbtiles` | `tileserver/data/4087/` |
+| Every deployment | `s3://releasable-basemap-tiles/latest/3857/RBT.mbtiles`, `s3://releasable-basemap-tiles/latest/3857/TERRAIN.mbtiles` | `tileserver/data/3857/` |
+| [EPSG:4087](docs/advanced/epsg-4087.md) (`--4087` / `-Use4087`) | `s3://releasable-basemap-tiles/latest/4087/RBT.mbtiles`, `s3://releasable-basemap-tiles/latest/4087/TERRAIN.mbtiles` | `tileserver/data/4087/` |
 
-The files are large, so the first run takes a while. To check their current sizes (and your free disk space) beforehand, run this once the AWS CLI is installed (`./deploy.sh --init` or `.\deploy.ps1 -Init` installs it):
+The files are large, so the first run takes a while. To check their current sizes (and your free disk space) beforehand, run this once the AWS CLI is installed and signed in (leave out `--profile rbt` if you used the default profile):
 
 ```bash
-aws s3 ls s3://mbtiles/ --recursive --human-readable --no-sign-request --region us-east-1 --endpoint-url https://rustfs-rbt-agc-dev.apps.kubic.dev.ngaxc.net
+aws s3 ls s3://releasable-basemap-tiles/latest/ --recursive --human-readable --request-payer requester --profile rbt
 ```
+
+Expect eight lines: the four `.mbtiles` files above, and the same data as `.pmtiles` files, which the scripts don't download.
 
 On later runs the download step only fetches what changed:
 
 - `TERRAIN.mbtiles` is downloaded once, and then left alone.
-- `RBT.mbtiles` is downloaded again whenever the mirror's copy is newer than yours.
+- `RBT.mbtiles` is downloaded again whenever the bucket's copy is newer than yours. Each download is billed to your AWS account; `./deploy.sh --deploy` never downloads.
 - `--force` / `-Force` downloads both again regardless.
 - Whenever a file is downloaded, the script restarts any running TileserverGL and empties nginx's tile cache, so a running stack serves the new data straight away.
 
-Around each download the script also protects you from a full disk and from a damaged file. Before it starts it asks the mirror how big the file is and stops, naming the shortfall, if the drive doesn't have that much free space. It deletes any leftover partial file from an interrupted run (the AWS CLI can't resume one). And afterwards it checks that the file is the size the mirror reported, removing it if not, so a truncated copy can't pass for a finished one. If the mirror's size can't be read, the script says so and carries on without those checks.
+Around each download the script also protects you from a full disk and from a damaged file. Before it starts it asks the bucket how big the file is and stops, naming the shortfall, if the drive doesn't have that much free space. It deletes any leftover partial file from an interrupted run (the AWS CLI can't resume one). And afterwards it checks that the file is the size the bucket reported, removing it if not, so a truncated copy can't pass for a finished one. If the bucket's size can't be read, the script says so and carries on without those checks.
 
 To download or update just the data, without re-running the other steps:
 
@@ -118,7 +133,7 @@ TileserverGL reads the files only at startup. If you replace them some other way
 
 ### Using your own S3 bucket
 
-This is optional -- most deployments should use the public mirror. To download from a different bucket instead (for example, a copy you host yourself), set `S3_BUCKET_RBT` and `S3_BUCKET_TERRAIN` in `.env` to that bucket's path (plus `S3_BUCKET_RBT_4087`/`S3_BUCKET_TERRAIN_4087` for `--4087`; see [`.env.example`](.env.example)). Then give the AWS CLI credentials for that bucket -- for example with `aws configure --profile rbt`, uncommenting `AWS_PROFILE=rbt` in `.env`. Any file whose variable you leave unset still comes from the public mirror.
+This is optional -- most deployments should use the public bucket. To download from a different bucket instead (for example, a copy you host yourself), set `S3_BUCKET_RBT` and `S3_BUCKET_TERRAIN` in `.env` to that bucket's path (plus `S3_BUCKET_RBT_4087`/`S3_BUCKET_TERRAIN_4087` for `--4087`; see [`.env.example`](.env.example)). Then give the AWS CLI credentials for that bucket -- for example with `aws configure --profile rbt`, uncommenting `AWS_PROFILE=rbt` in `.env`. Any file whose variable you leave unset still comes from the public bucket, and the scripts use the one profile for both, so it must be able to read both.
 
 ### Serving it from S3 as PMTiles instead
 
@@ -204,6 +219,7 @@ Something not working? See [Troubleshooting](docs/troubleshooting.md) for common
 ## Further Reading
 
 - [Architecture](docs/architecture.md) -- what RBT is, why it uses vector tiles, the technical design, a diagram of each deployment, and how tile caching works
+- [Getting Access to the Map Data](docs/map-data-access.md) -- the AWS account, sign-in and permissions the download needs, and what it costs
 - [Installing on macOS](docs/install/macos.md), [Installing on Linux](docs/install/linux.md), [Installing on Windows 11](docs/install/windows.md) -- manual, step-by-step setup per OS
 - [Verifying Your Installation](docs/verify.md)
 - [Operating RBT](docs/operations.md) -- updating, switching deployments, uninstalling, and collecting diagnostics for support
@@ -217,15 +233,20 @@ Something not working? See [Troubleshooting](docs/troubleshooting.md) for common
 
 ## Glossary of Terms
 
+- **AWS account**: An account with Amazon Web Services (AWS), Amazon's cloud. Downloading RBT's map data needs one, and AWS bills it for the download
+- **AWS CLI**: The `aws` command, which the deploy scripts use to download the map data
 - **CLI**: Command Line Interface - typing commands instead of clicking buttons
 - **Container**: A packaged application with all its dependencies
 - **Docker**: Software that packages applications in containers
 - **Docker Compose**: The tool that starts this stack's containers together, from the `docker-compose*.yaml` files
 - **EPSG code**: The ID of a map projection (coordinate reference system). RBT serves **EPSG:3857** (Web Mercator, what most web maps use), **EPSG:3395** (World Mercator), and **EPSG:4326** (WGS 84 latitude/longitude); the EPSG:4087 deployment also uses **EPSG:4087** (World Equidistant Cylindrical) internally, for sharper EPSG:4326 output
+- **IAM role**: A set of AWS permissions that a sign-in can switch to. One way to get the map data is through a role that the RBT team sets up for your AWS account
 - **MapProxy**: The service that republishes TileserverGL's maps as WMS and WMTS, in several projections
 - **MBTiles**: A single file holding a whole tile set. RBT's map data is two of them: `RBT.mbtiles` (the vector map) and `TERRAIN.mbtiles` (elevation data, for hillshading)
 - **nginx**: The web server in front of the stack by default: one port for everything, plus a cache of the map images it has served
 - **Repository/Repo**: A project's code and files stored online
+- **Requester Pays**: A setting on an S3 bucket that makes whoever downloads from it pay AWS's charges for the download, instead of the bucket's owner. Such a bucket takes no anonymous requests
+- **S3 bucket**: A storage folder in AWS's S3 service. RBT's map data is published in one
 - **Style**: The rules (colors, fonts, which features to draw at which zoom) that turn vector data into a map. RBT ships six, such as `RBT-TOPO` and `RBT-DARK`
 - **Terminal**: The application where you type commands
 - **TileserverGL**: The service that reads the MBTiles and draws map images from them in each style

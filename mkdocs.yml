@@ -69,6 +69,7 @@ validation:
 nav:
   - Home: index.md
   - Architecture: architecture.md
+  - Map data access: map-data-access.md
   - Install:
       - macOS: install/macos.md
       - Linux: install/linux.md

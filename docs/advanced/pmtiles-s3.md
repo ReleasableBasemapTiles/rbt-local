@@ -30,6 +30,8 @@ What it costs:
     s3://my-bucket/pmtiles/4087/TERRAIN.pmtiles   (only for the EPSG:4087 deployment)
     ```
 
+    The RBT team publishes both files for each projection next to the MBTiles, in the public bucket: [Getting Access to the Map Data](../map-data-access.md) lists them and shows the AWS sign-in that copying them needs. Copy them into a bucket of your own rather than pointing `PMTILES_3857_URL` at the public one: that bucket is Requester Pays, and the containers' requests don't carry the flag that accepts the charge, so S3 would refuse them.
+
     The prefix (`pmtiles/3857` here) can be anything except text containing `RBT` or `TERRAIN`: TileserverGL 5.7.0 matches each style's data to the first file whose path merely contains the data's name, so a prefix like `RBT/3857` would make every style draw the terrain file instead of the map. The deploy scripts and the containers refuse such a prefix.
 
 2. **Read access for the containers.** They use the AWS SDK's default credential chain, which on EC2 means the instance's IAM role. That role needs `s3:GetObject` on the files, for example:

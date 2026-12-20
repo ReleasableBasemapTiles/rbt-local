@@ -68,7 +68,7 @@ RBT is deployed as a containerized application using [TileserverGL](https://gith
 
 An alternative deployment ([docs/advanced/epsg-4087.md](advanced/epsg-4087.md)) adds a second TileserverGL container serving **EPSG:4087** (World Equidistant Cylindrical) MBTiles, and reprojects the EPSG:4326 layers from those EPSG:4087 tiles instead of EPSG:3857 -- a pure unit-scale conversion rather than a resample away from EPSG:3857's angular distortion, so EPSG:4326 output is sharper away from the equator.
 
-This guide documents a **Docker Compose** deployment suitable for a single host (a workstation, VM, or on-premises server) running macOS, Windows 11, or Linux. The deploy scripts download the MBTiles data that TileserverGL serves from a public mirror, with no credentials needed (see the main README's [Get the Map Data](../README.md#get-the-map-data)). On AWS, TileserverGL can instead read the same data as PMTiles straight from an S3 bucket, in any of the deployments below ([Serving the Map Data from S3](advanced/pmtiles-s3.md)); the diagrams show the default, local MBTiles.
+This guide documents a **Docker Compose** deployment suitable for a single host (a workstation, VM, or on-premises server) running macOS, Windows 11, or Linux. The deploy scripts download the MBTiles data that TileserverGL serves from a public AWS S3 bucket, with your AWS sign-in (see the main README's [Get the Map Data](../README.md#get-the-map-data), and [Getting Access to the Map Data](map-data-access.md)). On AWS, TileserverGL can instead read the same data as PMTiles straight from an S3 bucket, in any of the deployments below ([Serving the Map Data from S3](advanced/pmtiles-s3.md)); the diagrams show the default, local MBTiles.
 
 ## Deployment Variants
 

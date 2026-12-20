@@ -20,13 +20,16 @@ DATA_DIR_4087="$DATA_DIR/4087"
 RBT_FILE_4087="$DATA_DIR_4087/RBT.mbtiles"
 TERRAIN_FILE_4087="$DATA_DIR_4087/TERRAIN.mbtiles"
 
-# Public, read-only mirror of the MBTiles on an S3-compatible (RustFS)
-# endpoint. Used for every file whose S3_BUCKET_* variable is unset, with
-# anonymous (unsigned) requests, so no AWS credentials are needed.
-PUBLIC_S3_ENDPOINT="https://rustfs-rbt-agc-dev.apps.kubic.dev.ngaxc.net"
+# The public, read-only RBT bucket on AWS S3 that holds the MBTiles. Used for
+# every file whose S3_BUCKET_* variable is unset. It is a Requester Pays
+# bucket: S3 refuses anonymous requests to one, so each request is signed
+# with your own AWS credentials and says the requester pays (see s3_aws and
+# docs/map-data-access.md). The endpoint is the region's own, written out so
+# that s3_aws can put it on the command line.
+PUBLIC_S3_ENDPOINT="https://s3.us-east-1.amazonaws.com"
 PUBLIC_S3_REGION="us-east-1"
-PUBLIC_S3_PREFIX_3857="s3://mbtiles/3857"
-PUBLIC_S3_PREFIX_4087="s3://mbtiles/4087"
+PUBLIC_S3_PREFIX_3857="s3://releasable-basemap-tiles/latest/3857"
+PUBLIC_S3_PREFIX_4087="s3://releasable-basemap-tiles/latest/4087"
 
 FORCE_DOWNLOAD=0
 WITH_NGINX=1
@@ -143,12 +146,12 @@ order listed here, regardless of the order given on the command line):
               Uses Homebrew on macOS, apt on Ubuntu/Debian, or dnf on
               Fedora/RHEL, whichever this host's /etc/os-release identifies.
   --download  Download RBT.mbtiles/TERRAIN.mbtiles into
-              tileserver/data/3857/ -- from the public RBT mirror (no AWS
-              credentials needed) unless S3_BUCKET_RBT/S3_BUCKET_TERRAIN
-              point at your own bucket (see below). Before each download it
-              checks that the disk has room, and afterwards that the file is
-              the size the mirror reports. Whenever this actually fetches a
-              file, --refresh runs too.
+              tileserver/data/3857/ -- from the public RBT bucket, with
+              your AWS credentials (see below), unless S3_BUCKET_RBT/
+              S3_BUCKET_TERRAIN point at your own bucket. Before each
+              download it checks that the disk has room, and afterwards
+              that the file is the size the bucket reports. Whenever this
+              actually fetches a file, --refresh runs too.
   --perm      Fix mapproxy/nginx runtime directory permissions (a no-op on
               macOS -- see below).
   --refresh   Make the stack serve the current data: recreate any running
@@ -165,7 +168,7 @@ order listed here, regardless of the order given on the command line):
   --check     Report on this machine and the selected stack without
               changing anything. One PASS, WARN or FAIL line each for: the
               tools and their versions, the Docker engine and its memory,
-              the map data (and whether the mirror has a newer copy), free
+              the map data (and whether the bucket has a newer copy), free
               disk space, the published ports, the running services against
               the flags given, and -- if the stack is running -- /healthz
               and the WMTS capabilities. Exits 1 if anything FAILs. It runs
@@ -196,7 +199,7 @@ them with a step, such as --deploy or --check.
               TERRAIN.mbtiles into tileserver/data/4087/.
 
 Usage:
-  ./deploy.sh                       # full run, data from the public mirror
+  ./deploy.sh                       # full run, data from the public bucket
   ./deploy.sh --init                # just install prerequisites
   ./deploy.sh --download --perm     # just refresh data + permissions
   ./deploy.sh --refresh             # reload styles/MBTiles, purge cache
@@ -217,15 +220,18 @@ sudo -- Homebrew and Docker Desktop both install and run as your normal
 user.
 
 Where the data comes from: by default, each MBTiles file is downloaded
-anonymously from the public RBT mirror (an S3-compatible endpoint, see
-PUBLIC_S3_* at the top of this script) -- no AWS credentials or .env
-needed. Setting a file's S3_BUCKET_* variable below downloads that file
-from your own bucket instead, and those downloads run unprivileged with
-your own AWS credential chain (env vars, ~/.aws/credentials, AWS_PROFILE,
-or an EC2/ECS instance role) exactly as `aws s3 cp` would outside this
-script -- nothing here configures AWS credentials for you.
+from the public RBT bucket on AWS S3 (see PUBLIC_S3_* at the top of this
+script). It is a Requester Pays bucket, which takes no anonymous requests:
+you need an AWS account, and that account pays AWS for the download.
+docs/map-data-access.md shows how to set that up. Setting a file's
+S3_BUCKET_* variable below downloads that file from your own bucket
+instead. Either way the downloads run unprivileged with your own AWS
+credential chain (env vars, ~/.aws/credentials, AWS_PROFILE, or an EC2/ECS
+instance role) exactly as `aws s3 cp` would outside this script -- nothing
+here configures AWS credentials for you. Set AWS_PROFILE in .env to pick a
+profile.
 
-Optional environment variables (each overrides the public mirror for one
+Optional environment variables (each overrides the public bucket for one
 file; a value already set in the environment takes precedence over the
 same key in .env):
   S3_BUCKET_RBT      Bucket (optionally with a prefix), no filename, e.g.
@@ -660,18 +666,28 @@ s3_object_key() {
   esac
 }
 
-# Runs `aws "$@"` against the public mirror (anonymous, on its own endpoint)
-# when $1 is 1, else with your own AWS config and credential chain. The
-# mirror's settings go on the command line so they beat any AWS_ENDPOINT_URL
-# or region in the environment, and so an older AWS CLI that ignores
-# AWS_ENDPOINT_URL can't send s3://mbtiles to a same-named AWS bucket. A
-# function rather than a flags array for the same bash < 4.4 reason as
+# Runs `aws "$@"` against the public bucket when $1 is 1, else against your
+# own bucket. Both use your AWS config and credential chain: the public
+# bucket is Requester Pays, and S3 refuses anonymous requests to one.
+#
+# For the public bucket, its endpoint and region go on the command line so
+# they beat any AWS_ENDPOINT_URL or region in the environment: someone whose
+# own bucket (S3_BUCKET_*) is on an S3-compatible store sets those, and the
+# files they left on the public bucket must still come from AWS.
+# --request-payer says the caller's account pays for the request, which a
+# Requester Pays bucket answers 403 without. It is an option of the
+# subcommand, not of `aws`, so it goes last; `s3 cp` and `s3api head-object`
+# -- the two calls made through here -- both take it. It changes nothing for
+# the bucket's owner, or for a role in the owner's account (the role the RBT
+# team sets up for a customer), so one command line serves every caller.
+#
+# A function rather than a flags array for the same bash < 4.4 reason as
 # as_root.
 s3_aws() {
   local public="$1"
   shift
   if [[ "$public" -eq 1 ]]; then
-    aws --no-sign-request --endpoint-url "$PUBLIC_S3_ENDPOINT" --region "$PUBLIC_S3_REGION" "$@"
+    aws --endpoint-url "$PUBLIC_S3_ENDPOINT" --region "$PUBLIC_S3_REGION" "$@" --request-payer requester
   else
     aws "$@"
   fi
@@ -785,8 +801,17 @@ parse_iso8601_epoch() {
   fi
 }
 
+# Prints what to add to a "download failed" message when $1 (s3_aws's public
+# flag) is 1: the public bucket needs AWS credentials, which is the likeliest
+# cause on a machine that has never downloaded from it. Prints nothing for
+# your own bucket, whose failures the AWS CLI's own error explains.
+public_bucket_hint() {
+  [[ "$1" -eq 1 ]] || return 0
+  printf ' The public bucket is Requester Pays, so the download needs AWS credentials: docs/map-data-access.md shows how to set them up.'
+}
+
 # Works out where one MBTiles file comes from: the file's own S3_BUCKET_*
-# variable ($1) when it is set, else the public mirror's prefix ($2). Sets
+# variable ($1) when it is set, else the public bucket's prefix ($2). Sets
 # S3_PUBLIC (s3_aws's public flag), S3_PREFIX and S3_SOURCE (a description
 # for messages). Globals rather than output because the caller needs all
 # three, and bash 3.2 has no namerefs.
@@ -799,15 +824,16 @@ resolve_s3_source() {
   else
     S3_PREFIX="$public_prefix"
     S3_PUBLIC=1
-    S3_SOURCE="the public mirror at $PUBLIC_S3_ENDPOINT"
+    S3_SOURCE="the public bucket"
   fi
 }
 
 # Prints "<LastModified as epoch seconds> <size in bytes>" for an S3 object
 # on stdout, or nothing (with a non-zero exit) if it can't be read -- e.g.
 # missing object, or an IAM policy that allows GetObject but not this
-# HeadObject call. One call answers both "is the mirror's copy newer?" and
-# "how much room does the download need, and did all of it arrive?". $1 is
+# HeadObject call, or no AWS credentials. One call answers both "is the
+# bucket's copy newer?" and "how much room does the download need, and did
+# all of it arrive?". $1 is
 # s3_aws's public flag. Any arguments after the URI go to `aws` as well
 # (--check passes timeouts, so an offline machine isn't left waiting).
 remote_object_info() {
@@ -854,9 +880,9 @@ check_free_space() {
   fi
 }
 
-# Removes the file and stops when it isn't the size the mirror reported: a
+# Removes the file and stops when it isn't the size the bucket reported: a
 # truncated copy can pass for a finished one (the next run would see a file
-# newer than the mirror's and skip it), and the tileserver would fail on it
+# newer than the bucket's and skip it), and the tileserver would fail on it
 # much later and less clearly.
 verify_downloaded_size() {
   local dest="$1" expected="$2" actual
@@ -864,7 +890,7 @@ verify_downloaded_size() {
   actual="$(file_size_bytes "$dest")"
   if [[ "$actual" != "$expected" ]]; then
     rm -f "$dest"
-    die "$dest is $actual bytes but the mirror's copy is $expected, so it was removed. Re-run ./deploy.sh --download to fetch it again."
+    die "$dest is $actual bytes but the bucket's copy is $expected, so it was removed. Re-run ./deploy.sh --download to fetch it again."
   fi
 }
 
@@ -873,11 +899,14 @@ verify_downloaded_size() {
 # periodically). check_remote=0 just downloads once and leaves the local
 # file alone afterwards (used for TERRAIN.mbtiles, which never changes).
 # --force always re-downloads regardless of check_remote. public_prefix is
-# the public mirror's s3:// prefix for this file, used when bucket_var is
+# the public bucket's s3:// prefix for this file, used when bucket_var is
 # unset. Before a download it clears partial files and checks the disk has
-# room; after it, that the size matches. If the mirror's metadata can't be
+# room; after it, that the size matches. If the bucket's metadata can't be
 # read those two checks are skipped with a warning rather than blocking a
-# download that would have worked.
+# download that would have worked. For the same reason nothing here tests
+# for AWS credentials first: a test that S3 itself doesn't make could refuse
+# a download that would have worked, so a missing credential shows up as the
+# AWS CLI's own error, followed by where to read about it.
 fetch_mbtiles() {
   local bucket_var="$1" dest="$2" check_remote="$3" public_prefix="$4"
   local filename prefix remote_uri need_download public source
@@ -934,7 +963,7 @@ fetch_mbtiles() {
     log "Downloading $filename from $remote_uri ($source)"
   fi
   s3_aws "$public" s3 cp "$remote_uri" "$dest" ||
-    die "Downloading $filename failed. Re-run ./deploy.sh --download to try again -- the AWS CLI starts the file over, and the partial copy is removed first."
+    die "Downloading $filename failed.$(public_bucket_hint "$public") Re-run ./deploy.sh --download to try again -- the AWS CLI starts the file over, and the partial copy is removed first."
   verify_downloaded_size "$dest" "$remote_size"
   DATA_UPDATED=1
 }
@@ -1343,7 +1372,7 @@ CHECK_FAILED=0
 # Filled in by the checks, for the checks that follow them: whether the
 # Docker engine answered; which of the stack's containers are running (names,
 # space-separated); and how many bytes the map data still to be downloaded
-# will need (CHECK_NEEDED_UNKNOWN=1 when the mirror wouldn't say).
+# will need (CHECK_NEEDED_UNKNOWN=1 when the bucket wouldn't say).
 CHECK_ENGINE_UP=0
 CHECK_RUNNING=""
 CHECK_NEEDED_BYTES=0
@@ -1461,8 +1490,8 @@ check_settings() {
   fi
 }
 
-# One MBTiles file: is it there, and (for RBT.mbtiles, which the mirror
-# updates) is the mirror's copy newer? Reads the mirror with short timeouts
+# One MBTiles file: is it there, and (for RBT.mbtiles, which the bucket
+# updates) is the bucket's copy newer? Reads the bucket with short timeouts
 # and one attempt, so an offline machine gets a warning in seconds instead of
 # waiting out the AWS CLI's retries. A missing or stale file adds its size to
 # CHECK_NEEDED_BYTES for the disk-space check, the same room check_free_space
@@ -1506,7 +1535,7 @@ check_mbtiles_file() {
   if [[ "$check_remote" -eq 0 ]]; then
     check_pass "$rel ($(format_bytes "$size"))"
   elif [[ -z "$remote_info" ]]; then
-    check_warn "$rel ($(format_bytes "$size")) is present, but $S3_SOURCE couldn't be read to see whether it has a newer copy (offline, or no aws?)"
+    check_warn "$rel ($(format_bytes "$size")) is present, but $S3_SOURCE couldn't be read to see whether it has a newer copy (offline, no aws, or no AWS credentials? See docs/map-data-access.md)"
   else
     read -r remote_epoch remote_size <<<"$remote_info"
     local_epoch="$(file_mtime_epoch "$dest")"
@@ -1615,7 +1644,7 @@ check_disk_space() {
     check_pass "$(format_bytes "$free") free on the disk that holds tileserver/data"
   fi
   if [[ "$CHECK_NEEDED_UNKNOWN" -eq 1 ]]; then
-    check_warn "The size of the missing map data couldn't be read from the mirror, so whether it fits on the disk isn't known (it is several hundred GB -- the README's 'Get the Map Data' shows how to list the sizes)"
+    check_warn "The size of the missing map data couldn't be read from the bucket (offline, no aws, or no AWS credentials?), so whether it fits on the disk isn't known (it is several hundred GB -- docs/map-data-access.md lists the sizes and shows how to get access)"
   fi
 }
 
