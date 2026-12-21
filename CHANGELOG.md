@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remove GIS client screenshots that showed an internal host name
 - Put the Install and Advanced pages in docs/install/ and docs/advanced/
 - Add a Claude rule to commit, push and open a pull request after each task
+- Rename the role option to Option B on the map data access page
 
 ### Fixed
 
