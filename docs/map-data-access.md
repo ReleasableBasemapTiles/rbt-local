@@ -38,8 +38,6 @@ Each folder also holds `RBT.pmtiles` and `TERRAIN.pmtiles`, the same data in PMT
 | How long it takes | A few minutes | As long as the request takes |
 | Choose it when | You want the data now. This suits most people | The RBT program manager has arranged this access with your organization |
 
-The letters are the RBT program's own names for its data-access options. This guide covers the two that the deploy scripts work with.
-
 ## Before You Start
 
 1. **An AWS account.** If your organization already has one, ask its administrator for a sign-in rather than opening another account. Otherwise follow [AWS's sign-up steps](https://docs.aws.amazon.com/accounts/latest/reference/getting-started.html). AWS asks for a payment method, because it bills the account for what it uses.
