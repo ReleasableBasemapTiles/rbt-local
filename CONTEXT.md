@@ -64,7 +64,7 @@ _Avoid_: "the RBT data", "the basemap file"
 _Avoid_: hillshade tiles, DEM file
 
 **Public Bucket**:
-The RBT team's read-only AWS S3 bucket (`us-east-1`) that holds the MBTiles under `s3://releasable-basemap-tiles/latest/3857/` and `s3://releasable-basemap-tiles/latest/4087/`, with the same data as PMTiles beside them. It is public -- any AWS account may read it -- and Requester Pays: S3 refuses anonymous requests, each request must be signed and carry `--request-payer requester`, and AWS bills the download to the account that made it (or, through a role, to the role's account). An operator gets access with their own AWS account (Option A) or through an IAM role the RBT team sets up for it (Option C); `docs/map-data-access.md` is the guide. Setting an `S3_BUCKET_*` variable swaps in the operator's own bucket for one file.
+The RBT team's read-only AWS S3 bucket (`us-east-1`) that holds the MBTiles under `s3://releasable-basemap-tiles/latest/3857/` and `s3://releasable-basemap-tiles/latest/4087/`, with the same data as PMTiles beside them. It is public -- any AWS account may read it -- and Requester Pays: S3 refuses anonymous requests, each request must be signed and carry `--request-payer requester`, and AWS bills the download to the account that made it (or, through a role, to the role's account). An operator gets access with their own AWS account (Option A) or through an IAM role the RBT team sets up for it (Option B); `docs/map-data-access.md` is the guide. Setting an `S3_BUCKET_*` variable swaps in the operator's own bucket for one file.
 _Avoid_: "public mirror" (the anonymous RustFS endpoint it replaced), "the S3 bucket" alone, "anonymous download", "no credentials needed"
 
 **Style**:
