@@ -15,7 +15,7 @@ This page shows what is in the bucket, the two ways to get access, what a downlo
 
 ## What Is in the Bucket
 
-The bucket is in the AWS region `us-east-1` (US East, N. Virginia). It has one folder per map projection, and the deploy scripts download two files from each:
+The bucket is in the AWS region `us-east-1` (US East, N. Virginia). It has one folder per map projection. The deploy scripts use two of them, and download two files from each:
 
 | File | Size on 20 December 2026 | Needed for |
 | --- | --- | --- |
@@ -26,7 +26,9 @@ The bucket is in the AWS region `us-east-1` (US East, N. Virginia). It has one f
 
 So the first download is about 222 GiB for the default deployment, and about 400 GiB for the EPSG:4087 deployment. (GiB is the unit the AWS CLI and the deploy scripts print; 1 GiB is about 1.07 GB.) After that you download only the new `RBT.mbtiles` that the RBT team publishes each month: `TERRAIN.mbtiles` doesn't change. A new `RBT.mbtiles` can be a different size, and the `aws s3 ls` command in [Option A](#option-a-download-with-your-own-aws-account) lists the current sizes.
 
-Each folder also holds `RBT.pmtiles` and `TERRAIN.pmtiles`, the same data in PMTiles format. The deploy scripts don't download those. They are there to copy into a bucket of your own if you [serve the map data from S3](advanced/pmtiles-s3.md) instead of from disk.
+Those two folders also hold `RBT.pmtiles` and `TERRAIN.pmtiles`, the same data in PMTiles format. The deploy scripts don't download those. They are there to copy into a bucket of your own if you [serve the map data from S3](advanced/pmtiles-s3.md) instead of from disk.
+
+A third folder, `latest/3395/`, holds the map data in EPSG:3395 (World Mercator), as `RBT.btis` and `TERRAIN.btis`. This deployment doesn't use it, so the deploy scripts don't download it: MapProxy makes its EPSG:3395 layers by reprojecting the EPSG:3857 tiles. It is there if you need EPSG:3395 tiles for something else, and you can download it with `aws s3 cp`, as shown at the end of [Option A](#option-a-download-with-your-own-aws-account).
 
 ## Which Option Is Right for You?
 
@@ -104,7 +106,7 @@ Run these in a terminal, in the `rbt-local` folder.
     aws s3 ls s3://releasable-basemap-tiles/latest/ --recursive --human-readable --request-payer requester --profile rbt
     ```
 
-    Expect eight lines, each with a date, a size and a file name such as `latest/3857/RBT.mbtiles`.
+    Expect a line for each file in the bucket, each with a date, a size and a file name such as `latest/3857/RBT.mbtiles`.
 
 4. **Tell the deploy scripts to use that profile.** Copy `.env.example` to `.env` if you haven't yet (`cp .env.example .env`, or `Copy-Item .env.example .env` in PowerShell), open `.env` in a text editor, and remove the `#` from this line:
 

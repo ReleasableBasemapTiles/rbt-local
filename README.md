@@ -108,7 +108,7 @@ The files are large, so the first run takes a while. To check their current size
 aws s3 ls s3://releasable-basemap-tiles/latest/ --recursive --human-readable --request-payer requester --profile rbt
 ```
 
-Expect eight lines: the four `.mbtiles` files above, and the same data as `.pmtiles` files, which the scripts don't download.
+Expect a line for each file in the bucket: the four `.mbtiles` files above, and files the scripts don't download -- the same data as `.pmtiles` files, and the [EPSG:3395 data](docs/map-data-access.md#what-is-in-the-bucket).
 
 On later runs the download step only fetches what changed:
 
