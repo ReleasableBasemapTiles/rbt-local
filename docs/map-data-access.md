@@ -24,7 +24,7 @@ The bucket is in the AWS region `us-east-1` (US East, N. Virginia). It has one f
 | `s3://releasable-basemap-tiles/latest/4087/RBT.mbtiles` | 102.8 GiB | The [EPSG:4087 deployment](advanced/epsg-4087.md) only |
 | `s3://releasable-basemap-tiles/latest/4087/TERRAIN.mbtiles` | 75.8 GiB | The [EPSG:4087 deployment](advanced/epsg-4087.md) only |
 
-So the default deployment downloads about 222 GiB, and the EPSG:4087 deployment about 400 GiB. (GiB is the unit the AWS CLI and the deploy scripts print; 1 GiB is about 1.07 GB.) The data is updated from time to time, so the sizes change: the `aws s3 ls` command in [Option A](#option-a-download-with-your-own-aws-account) lists the current ones.
+So the first download is about 222 GiB for the default deployment, and about 400 GiB for the EPSG:4087 deployment. (GiB is the unit the AWS CLI and the deploy scripts print; 1 GiB is about 1.07 GB.) After that you download only the new `RBT.mbtiles` that the RBT team publishes each month: `TERRAIN.mbtiles` doesn't change. A new `RBT.mbtiles` can be a different size, and the `aws s3 ls` command in [Option A](#option-a-download-with-your-own-aws-account) lists the current sizes.
 
 Each folder also holds `RBT.pmtiles` and `TERRAIN.pmtiles`, the same data in PMTiles format. The deploy scripts don't download those. They are there to copy into a bucket of your own if you [serve the map data from S3](advanced/pmtiles-s3.md) instead of from disk.
 
@@ -188,15 +188,27 @@ A role is a set of permissions that the RBT team creates in its own AWS account 
 
 AWS charges for data leaving S3, and the price depends on where the data goes. These are the rates for `us-east-1` on 20 December 2026, from the "Data transfer" tab of [Amazon S3 pricing](https://aws.amazon.com/s3/pricing/). Prices change, so check that page.
 
-| You download to | AWS's rate | The default deployment's data (222 GiB) | The EPSG:4087 deployment's data (400 GiB) |
+You pay for a file only when you download it, and you download each one only when it is new to you. `TERRAIN.mbtiles` doesn't change, so you download it once. The RBT team publishes a new `RBT.mbtiles` each month, and a new copy is the whole file again. So the first download costs the most, and each month after costs about half as much.
+
+**The first download**, once: `RBT.mbtiles` and `TERRAIN.mbtiles` for each projection.
+
+| You download to | AWS's rate | The default deployment (222 GiB) | The EPSG:4087 deployment (400 GiB) |
 | --- | --- | --- | --- |
 | A computer outside AWS, over the internet | $0.09 per GB | About $20 | About $36 |
 | An AWS server in another region | $0.02 per GB ($0.01 to US East (Ohio)) | About $4.50 | About $8 |
 | An AWS server (EC2 instance) or S3 bucket in `us-east-1` | No transfer charge | $0 | $0 |
 
-- **AWS's free allowance can lower the first row.** Each AWS account's first 100 GB a month of transfer to the internet is free, counted across everything the account does. If nothing else has used it, that takes about $9 off.
+**Each month after**: the new `RBT.mbtiles` for each projection, and nothing else.
+
+| You download to | AWS's rate | The default deployment (118 GiB) | The EPSG:4087 deployment (221 GiB) |
+| --- | --- | --- | --- |
+| A computer outside AWS, over the internet | $0.09 per GB | About $11 | About $20 |
+| An AWS server in another region | $0.02 per GB ($0.01 to US East (Ohio)) | About $2.40 | About $4.50 |
+| An AWS server (EC2 instance) or S3 bucket in `us-east-1` | No transfer charge | $0 | $0 |
+
+- **AWS's free allowance can lower the first row of each table.** Each AWS account's first 100 GB a month of transfer to the internet is free, counted across everything the account does. If nothing else has used it, that takes about $9 off a month's download, which brings the default deployment's monthly update down to about $2.
 - **Requests cost a little too.** S3 charges a fraction of a cent per thousand requests. A full download comes to a few cents.
-- **Every update is another download.** `RBT.mbtiles` is replaced from time to time, and a new copy is the whole file again: about $11 over the internet for the EPSG:3857 one. `./deploy.sh --download`, and a `./deploy.sh` run with no step, fetch it whenever the bucket's copy is newer than yours. `./deploy.sh --deploy` never downloads, so use that for routine restarts, and `./deploy.sh --check` tells you when a newer copy exists without fetching it.
+- **The deploy scripts download only what is new.** `./deploy.sh --download`, and a `./deploy.sh` run with no step, fetch `RBT.mbtiles` whenever the bucket's copy is newer than yours, and leave alone a `TERRAIN.mbtiles` you already have. Adding `--force` downloads both files again, at the first download's price. `./deploy.sh --deploy` never downloads, so use that for routine restarts, and `./deploy.sh --check` tells you when a newer copy exists without fetching it.
 - **Storage is not your cost.** The RBT team pays to keep the files in the bucket.
 
 ## Troubleshooting

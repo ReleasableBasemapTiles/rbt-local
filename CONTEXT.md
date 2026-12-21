@@ -56,7 +56,7 @@ A projection whose map data TileserverGL reads as PMTiles from the URL in `PMTIL
 _Avoid_: "the S3 bucket" alone (the Public Bucket is one too), "S3 deployment"
 
 **Vector Map**:
-`RBT.mbtiles` (or `RBT.pmtiles` from an S3 PMTiles Source): the OpenStreetMap-derived vector tiles every style draws. It's updated periodically, and the deploy scripts download it again whenever the Public Bucket's copy is newer.
+`RBT.mbtiles` (or `RBT.pmtiles` from an S3 PMTiles Source): the OpenStreetMap-derived vector tiles every style draws. A new one is published each month, and the deploy scripts download it again whenever the Public Bucket's copy is newer.
 _Avoid_: "the RBT data", "the basemap file"
 
 **Terrain**:
