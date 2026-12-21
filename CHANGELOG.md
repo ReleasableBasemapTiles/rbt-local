@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Put the Install and Advanced pages in docs/install/ and docs/advanced/
 - Add a Claude rule to commit, push and open a pull request after each task
 - Rename the role option to Option B on the map data access page
+- Split the map data's download cost into the first download and each month after
+- Drop the note that the option letters are the RBT program's own names
 
 ### Fixed
 
