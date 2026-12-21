@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rename the role option to Option B on the map data access page
 - Split the map data's download cost into the first download and each month after
 - Drop the note that the option letters are the RBT program's own names
+- Note the EPSG:3395 data in the public bucket, which the deployment doesn't use
 
 ### Fixed
 
