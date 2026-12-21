@@ -30,7 +30,7 @@ Each folder also holds `RBT.pmtiles` and `TERRAIN.pmtiles`, the same data in PMT
 
 ## Which Option Is Right for You?
 
-| | Option A: your own AWS account | Option C: a role from the RBT team |
+| | Option A: your own AWS account | Option B: a role from the RBT team |
 | --- | --- | --- |
 | What it is | You sign in to AWS as yourself and download. Your AWS account pays AWS for the download | The RBT team creates a read-only role for your AWS account, and you download through that role |
 | What you need | An AWS account | An AWS account, and an arrangement with the RBT program manager |
@@ -66,7 +66,7 @@ The letters are the RBT program's own names for its data-access options. This gu
     }
     ```
 
-    For Option C you need a different permission instead, shown in [its steps](#option-c-use-a-role-from-the-rbt-team).
+    For Option B you need a different permission instead, shown in [its steps](#option-b-use-a-role-from-the-rbt-team).
 
 4. **The AWS CLI, version 2** -- the `aws` command. `./deploy.sh --init` (or `.\deploy.ps1 -Init`, in PowerShell opened as Administrator) installs it along with the other prerequisites, and the manual guides for [macOS](install/macos.md), [Linux](install/linux.md) and [Windows 11](install/windows.md) show how to install it by hand. To check:
 
@@ -134,7 +134,7 @@ To download a file by hand rather than with the script, add the same two options
 aws s3 cp s3://releasable-basemap-tiles/latest/3857/RBT.mbtiles tileserver/data/3857/RBT.mbtiles --request-payer requester --profile rbt
 ```
 
-## Option C: Use a Role From the RBT Team
+## Option B: Use a Role From the RBT Team
 
 A role is a set of permissions that the RBT team creates in its own AWS account and lets your AWS account use. You still sign in as yourself; the AWS CLI then switches to the role for each request.
 
@@ -208,10 +208,10 @@ AWS charges for data leaving S3, and the price depends on where the data goes. T
 - **`AccessDenied`, `Forbidden` or `403`**: AWS knows who you are but refused. Three causes, most likely first:
     - A command you typed yourself is missing `--request-payer requester`. The deploy scripts always send it.
     - Your sign-in's permissions don't allow reading the bucket. See step 3 of [Before You Start](#before-you-start).
-    - With Option C, the role isn't ready yet, or the `role_arn` in your config file isn't the one you were sent.
+    - With Option B, the role isn't ready yet, or the `role_arn` in your config file isn't the one you were sent.
 - **`Anonymous users cannot invoke requests against Requester Pays buckets`**: the request was sent without a sign-in. Either a command has `--no-sign-request` in it, or your copy of this repository is from before the data moved to this bucket: run `git pull`.
 - **`ExpiredToken`, `Token has expired`, or `Error loading SSO Token`**: a temporary sign-in ran out. Run `aws sso login --profile rbt`, or get fresh access keys, and start the download again.
-- **`AccessDenied` that mentions `sts:AssumeRole`** (Option C): your sign-in may not use the role, or the role doesn't trust your account. Check the policy in step 3 of Option C, and that the account ID you sent is the one `aws sts get-caller-identity --query Account --output text` prints.
+- **`AccessDenied` that mentions `sts:AssumeRole`** (Option B): your sign-in may not use the role, or the role doesn't trust your account. Check the policy in step 3 of Option B, and that the account ID you sent is the one `aws sts get-caller-identity --query Account --output text` prints.
 - **An SSL certificate error**: your network re-signs HTTPS traffic with its own certificate authority. Point `AWS_CA_BUNDLE` at that authority's PEM file, in `.env` or exported in your shell, and run the command again.
 - **The download stopped part-way**: run the same command again. See [The Disk Fills Up, or a Download Was Interrupted](troubleshooting.md#the-disk-fills-up-or-a-download-was-interrupted).
 
