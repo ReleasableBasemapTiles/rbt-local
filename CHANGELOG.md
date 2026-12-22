@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Split the map data's download cost into the first download and each month after
 - Drop the note that the option letters are the RBT program's own names
 - Note the EPSG:3395 data in the public bucket, which the deployment doesn't use
+- Sync matching styles from upstream ([#57](https://github.com/ReleasableBasemapTiles/rbt-local/pull/57))
 
 ### Fixed
 
